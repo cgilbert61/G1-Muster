@@ -1,0 +1,270 @@
+<p align="center">
+  <img src="docs/assets/g1_logo.jpg" alt="G1163RT Security Labs Logo" width="110" />
+</p>
+
+<h1 align="center">G1 Muster — by G1163RT Security Labs</h1>
+
+<p align="center">
+  <a href="https://github.com/cgilbert61/G1-Muster/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/cgilbert61/G1-Muster/ci.yml?branch=main&label=CI" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go" alt="Go 1.26" /></a>
+  <img src="https://img.shields.io/badge/Dual--Signed-Ed25519%20%2B%20ML--DSA--65%20(FIPS%20204)-7c3aed.svg" alt="Dual-Signed Ed25519 + ML-DSA-65 FIPS 204" />
+  <img src="https://img.shields.io/badge/CBOM-CycloneDX%201.6-0284c7.svg" alt="CycloneDX 1.6 CBOM" />
+  <img src="https://img.shields.io/badge/Compliance-NIST%20SP%20800--53%20%2F%20GovReady--Q-15803d.svg" alt="NIST SP 800-53 / GovReady-Q" />
+  <a href="reports/fedsecops_report.md"><img src="https://img.shields.io/badge/Federal%20DevSecOps-Empirical%20Gates-0f766e.svg" alt="Federal DevSecOps" /></a>
+  <a href="CODE_OF_CONDUCT.md"><img src="https://img.shields.io/badge/Community-Contributor%20Covenant%20v2.1-475569.svg" alt="Community Profile" /></a>
+</p>
+
+**Standalone, single-binary, zero-telemetry Post-Quantum Estate Scanner, Auditor, and Safe Remediator.**
+
+G1 Muster is an open-source Go platform that an operator runs directly from their own seat to inventory classical and post-quantum cryptography across declared hosts, Windows Certificate Stores, network endpoints, and multi-cloud accounts (AWS, Azure, GCP) — emitting expiring, **dual-signed (`Ed25519 + ML-DSA-65`, FIPS 204)** DSSE posture records, CycloneDX 1.6 CBOMs, vendor-gap ledgers, and rollback-protected remediation fixes.
+
+1. **Declared-Scope Scanner, Fast Targeted PC Scan & Windows Certificate Store:** Inspects Linux/Windows hosts (agentless SSH or local filesystem), jumps directly to known OS/user crypto directories (`scan_mode: targeted`) in ~1–3 seconds, queries native Windows CryptoAPI stores (`CurrentUser\My`, `LocalMachine\My`, `Root`, `CA`), probes live TLS 1.3 (`X25519MLKEM768`) and SSH (`mlkem768x25519-sha256`) endpoints, and inventories AWS, Azure, and GCP control-plane APIs read-only.
+2. **Dual-Signed Estate Posture & CycloneDX 1.6 CBOM:** Rolls up per-scope signed component records by SHA-256 hash into an expiring, dual-signed (`Ed25519 + ML-DSA-65`) DSSE posture envelope with an embedded signed `CoverageStatement` (no readiness scores, grades, or percentages — exact item counts per class and ordered exposure queue only).
+3. **External KB Investigator & Vendor-Gap Ledger:** Evaluates every non-PQC gap against an external, publisher dual-signed knowledge base (`fixable-here`, `fixable-by-upgrade`, `providers-move`, `no-known-path`) and generates a dated, evidence-backed Vendor-Gap Ledger for items blocked on public CAs or cloud providers.
+4. **Propose-by-Default Fix Engine with Plain-English Summary & Rollback:** Supports five fix classes (`hybrid-tls`, `ssh-hybrid-kex`, `key-pairing`, `local-ca`, `aws-key-cert`) with a Plain-English Fix Summary card, pre-change snapshots, atomic writes, pre/post validation with automatic rollback, no silent service restarts, paper projections, and dual-signed `FixRecord` envelopes.
+5. **First-Class Plain-Language Verify Mode:** Independently verifies dual signatures (`Ed25519 + ML-DSA-65`), expiry/currency, and signed coverage boundaries in plain language from either the CLI, embedded Web GUI, or public Go SDK (`pkg/muster`).
+
+---
+
+## Visual Demonstration & Console Walkthrough
+
+### 1. Configure & Scan (Fast Targeted PC Scan + Simulated PC Fast Scan Demo)
+> Select **Fast Targeted Scan (1–3s)** to jump directly to known OS/user crypto locations and Windows Certificate Stores, switch to **Full Drive / Directory Sweep** for shadow-key hunting, or click **⚡ Simulate PC Fast Scan (Demo)** to run a safe, dual-signed end-to-end demo anywhere (including Docker).
+
+<p align="center">
+  <img src="docs/assets/gui_configure_scan.png" alt="G1 Muster Configure and Scan Tab" width="920" />
+</p>
+
+### 2. Report & Exposure Queue (Exact Counts + Signed Coverage Statement)
+> Every scan produces exact counts per class (`pqc`, `hybrid`, `classical-only`, `unknown`), an ordered Exposure Queue (`harvestable-now` → `forge-later` → `breaks-at-q`), one-click CycloneDX 1.6 CBOM export, KB Investigation, Paper Projection, and an embedded Signed Coverage Statement.
+
+<p align="center">
+  <img src="docs/assets/gui_report_exposure.png" alt="G1 Muster Report and Exposure Queue Tab" width="920" />
+</p>
+
+### 3. Propose & Fix (Plain-English Fix Summary + Read-Only Diff)
+> Propose is always the default and modifies nothing. The **Plain-English Fix Summary** explains what the fix does, which target it touches, how snapshot/rollback safety works, and any reload command or cloud IAM permissions required, alongside the clean unified diff and collapsible signed JSON output.
+
+<p align="center">
+  <img src="docs/assets/gui_propose_fix.png" alt="G1 Muster Propose and Fix Tab with Plain-English Summary" width="920" />
+</p>
+
+### 4. First-Class Verify Mode
+> Paste any dual-signed DSSE posture envelope to verify authenticity (`Ed25519 + ML-DSA-65`), currency/expiration, and exact signed coverage boundaries in plain language.
+
+<p align="center">
+  <img src="docs/assets/gui_verify.png" alt="G1 Muster Verify Record Tab" width="920" />
+</p>
+
+---
+
+## Repository Layout
+
+```text
+G1-Muster/
+├── cmd/muster/              # Single static binary CLI & embedded GUI entrypoint
+├── pkg/muster/              # Public Go SDK (in-process LocalSDK + remote HTTPClient + tests)
+├── internal/
+│   ├── cli/                 # CLI subcommands (scan, fast-scan, posture, cbom, delta, verify, investigate, ledger, project, fix, gui, keygen, kb)
+│   ├── scan/                # Declared-scope engine, targeted known-locations scanner, Windows CryptoAPI cert store, TLS/SSH prober, simulated PC demo
+│   ├── cloud/               # Unified read-only cloud.Provider interface (aws/, azure/, gcp/)
+│   ├── crypto/              # RFC 8785 JCS canonicalization and dual-signed DSSE (Ed25519 + ML-DSA-65 FIPS 204)
+│   ├── posture/             # Per-scope component records, estate rollup, hash-chaining, and verification
+│   ├── investigate/         # External KB evaluator and Vendor-Gap Ledger generator
+│   ├── fix/                 # Propose/apply engine with snapshots, validation, rollback, projections, and demo handlers
+│   ├── kb/                  # Dual-signed external knowledge base loader & verifier
+│   ├── render/              # Human, JSON, Delta, Verify, and CycloneDX 1.6 CBOM renderers
+│   ├── gui/                 # Embedded local web GUI server and static assets (CLI parity)
+│   ├── model/               # Canonical domain types and signed payload contracts
+│   └── fixtures/            # Deterministic mock estate fixtures for offline testing
+├── docs/
+│   ├── sdk.md               # Go SDK and CLI quickstart guide
+│   └── assets/              # Institutional logo and live GUI walkthrough screenshots
+├── examples/mock-demo/      # Reproducible end-to-end mock estate demonstration
+├── reports/
+│   ├── fedsecops_report.md  # Empirical Federal DevSecOps verification report
+│   └── fedsecops_summary.json # Machine-readable executed verification gates
+├── tests/                   # End-to-end acceptance test suite
+├── .github/workflows/       # CI (ci.yml) and dual binary + multi-arch GHCR Release (release.yml)
+├── Dockerfile               # Multi-arch FROM scratch container build (linux/amd64, linux/arm64)
+├── docker-compose.yml       # Core and demo Docker Compose profiles
+├── install.bat / install.sh # One-click Windows and Linux/macOS Docker installers
+└── vendor/                  # Vendored Go dependencies for reproducible offline builds
+```
+
+---
+
+## Core Domain Schema & Signed Contracts
+
+### `ScopeDeclaration` (`internal/model/types.go`)
+| Field | Type | Description |
+|---|---|---|
+| `estate_name` | `string` | Operator-declared estate identifier (required). |
+| `hosts[]` | `HostScope` | Explicit SSH (`address`) or local (`local_root`, `scan_mode: targeted\|full`, `include_cert_store`, `extra_dirs`, `skip_dirs`, `only_dirs`). |
+| `networks[]` | `NetworkScope` | Explicit CIDRs and `tls`/`ssh` endpoint targets (wildcards rejected). |
+| `clouds[]` | `CloudScope` | Explicit `aws`, `azure`, or `gcp` accounts, regions, and storage buckets. |
+| `never_declared[]` | `[]string` | Explicitly out-of-scope assets attested inside the signed coverage statement. |
+
+### `PosturePayload` & `CoverageStatement` (Dual-Signed DSSE)
+| Field | Type | Description |
+|---|---|---|
+| `signing_profile` | `string` | `dual:ed25519+ml-dsa-65` (Ed25519 + NIST FIPS 204 ML-DSA-65). |
+| `issued_at` / `expires_at` | `RFC 3339` | Mandatory validity window (default 30 days). |
+| `counts` | `ClassCounts` | Exact counts: `pqc`, `hybrid`, `classical_only`, `unknown` (never scores/grades). |
+| `exposure_counts` | `ExposureCounts` | Exact counts: `harvestable_now`, `forge_later`, `breaks_at_q`. |
+| `coverage_statement` | `CoverageStatement` | Attests `scanned`, `declared_but_not_reached`, `never_declared`, `scan_mode`, `targeted_paths`, `cert_stores_scanned`, `skipped_dirs`, `regions_scanned`. |
+| `components[]` | `ComponentRef` | SHA-256 hash links to each signed per-scope component record. |
+
+### `FixPayload` & CycloneDX 1.6 CBOM
+| Artifact | Key Guarantees |
+|---|---|
+| `FixPayload` (DSSE) | Hash-linked to `posture_hash`; records `fix_class`, `outcome` (`proposed`, `applied`, `written-not-live`, `already-in-place`, `failed`), `before_state`, `after_state`, `diff`, `confirmation`, and `validation` (pre/post check + rollback). |
+| CycloneDX 1.6 CBOM | Exported via `muster cbom` or `POST /api/cbom`; maps every finding to `bomFormat: "CycloneDX"`, `specVersion: "1.6"`, `cryptoProperties` (`assetType`, `algorithm`, `certificateIssuer`, `certificateNotAfter`). |
+
+---
+
+## Quickstart — Dual Distribution Paths & Go SDK
+
+> [!IMPORTANT]
+> Choose **Option A (Native Go Binary)** whenever you want to inspect your **Windows Certificate Store** (`CurrentUser\My`, `LocalMachine\My`, `Root`, `CA`) or local Windows/macOS host directories directly. Choose **Option B (Docker `FROM scratch`)** for sandboxed Linux/CI pipelines or instant zero-install demos.
+
+### Option A — Native Go Binary (GitHub Releases or `go install`)
+Download the prebuilt static binary for your OS/arch from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) (verify with `SHA256SUMS.txt`), or install directly with Go 1.26+:
+
+```powershell
+# Install via Go
+go install github.com/cgilbert61/G1-Muster/cmd/muster@latest
+
+# Or build locally from source
+CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o dist/muster.exe ./cmd/muster
+
+# 1-command Fast Targeted PC Scan (+ Windows Certificate Store on Windows)
+.\dist\muster.exe fast-scan --key muster-keys.json --out pc-posture.dsse.json
+
+# 1-command Simulated PC Fast Scan Demo (safe anywhere, zero files touched)
+.\dist\muster.exe fast-scan --demo --key muster-keys.json --out demo-pc.dsse.json
+
+# Launch local Web GUI on localhost (no bearer token required on 127.0.0.1)
+.\dist\muster.exe gui --listen 127.0.0.1:8089 --key muster-keys.json
+```
+
+### Option B — Multi-Arch Docker (`ghcr.io/cgilbert61/g1-muster:latest`)
+Multi-arch `FROM scratch` images (`linux/amd64`, `linux/arm64`) are published to GitHub Container Registry on every release tag:
+
+```bash
+# Pull the multi-arch image
+docker pull ghcr.io/cgilbert61/g1-muster:latest
+
+# Run the simulated PC Fast Scan demo in a sandboxed container
+docker run --rm -v "$(pwd)/out:/out:rw" ghcr.io/cgilbert61/g1-muster:latest \
+  fast-scan --demo --key /out/muster-keys.json --out /out/demo-pc.dsse.json
+
+# Scan a declared scope (read-only host mounts)
+docker run --rm \
+  -v "$(pwd)/scope.yaml:/work/scope.yaml:ro" \
+  -v "$(pwd)/host-etc:/host/etc:ro" \
+  -v "$(pwd)/out:/out:rw" \
+  ghcr.io/cgilbert61/g1-muster:latest \
+  scan --scope /work/scope.yaml --key /out/muster-keys.json --out /out/posture.dsse.json
+```
+
+### Standalone Go SDK (`github.com/cgilbert61/G1-Muster/pkg/muster`)
+See [docs/sdk.md](docs/sdk.md) for complete in-process and remote HTTP client examples:
+
+```go
+sdk, _ := muster.NewLocalSDK(nil)
+res, _ := sdk.FastScanPC(context.Background(), muster.FastScanOptions{
+    EstateName:       "my-workstation",
+    IncludeCertStore: true,
+})
+fmt.Println(res.Human)
+```
+
+---
+
+## One-Click Automated Installers (`install.bat` & `install.sh`)
+
+Both installers pull (or locally build) `ghcr.io/cgilbert61/g1-muster:latest`, generate your dual-signed Ed25519 + ML-DSA-65 keys and seed KB if missing, start `g1-muster-gui` bound to `127.0.0.1:8088` with a freshly generated Bearer token, and poll `/api/health` until ready:
+
+- **Windows:** `.\install.bat`
+- **Linux / macOS:** `chmod +x install.sh && ./install.sh`
+
+---
+
+## Docker Compose Profiles
+
+[docker-compose.yml](docker-compose.yml) defines `core` and `demo` profiles with `read_only: true` and `no-new-privileges:true`:
+
+```powershell
+$env:MUSTER_AUTH_TOKEN = [guid]::NewGuid().ToString("N")
+docker compose --profile core up -d
+```
+
+---
+
+## Troubleshooting & Health Polling Loop
+
+```powershell
+# Poll G1 Muster GUI health endpoint (PowerShell)
+$tok = (Get-Content "$env:USERPROFILE\.g1-muster\data\gui-token.txt").Trim()
+Invoke-RestMethod -Uri "http://127.0.0.1:8088/api/health" -Headers @{ Authorization = "Bearer $tok" }
+```
+
+- **Windows Certificate Store shows 0 items in Docker:** Linux containers cannot access the Windows CryptoAPI store. Run the native Windows binary (`dist\muster.exe gui --listen 127.0.0.1:8089`) for live Windows Certificate Store scanning, or click **⚡ Simulate PC Fast Scan (Demo)** inside Docker.
+- **`GUI exposure fence` error on startup:** Binding to `0.0.0.0` requires both `--allow-remote` and `--auth-token <token>`. Localhost (`127.0.0.1`) requires neither.
+
+---
+
+## Service Architecture & Embedded HTTP API Directory
+
+The embedded GUI server (`internal/gui/server.go`) provides 100% CLI parity with zero external CDN or runtime dependencies:
+
+```text
+http://127.0.0.1:<port>
+├── GET  /                     # Embedded single-page Web GUI (Dark/Light mode)
+├── GET  /api/health           # Health status, signing profile, CLI parity flag
+├── GET  /api/fs/roots         # Dynamic OS drive/root discovery + detected known crypto locations
+├── GET  /api/fs/browse?path=  # Read-only directory & file browser for scope selection
+├── POST /api/scan             # Run declared-scope scan -> dual-signed posture + report
+├── POST /api/demo/pc-fast-scan# Run simulated Windows PC Fast Scan demo -> dual-signed posture
+├── POST /api/cbom             # Export CycloneDX 1.6 CBOM JSON from posture envelope
+├── POST /api/investigate      # Evaluate gaps against external dual-signed KB + Vendor-Gap Ledger
+├── POST /api/project          # Compute dual-signed Paper Projection (is_projection: true)
+├── POST /api/fix/propose      # Non-destructive diff proposal (never modifies files)
+├── POST /api/fix/apply        # Confirmed fix apply with snapshot, validation, rollback & FixRecord
+├── POST /api/verify           # First-class plain-language dual-signature & coverage verification
+└── POST /api/delta            # Compare two posture records by SHA-256 hash
+```
+
+---
+
+## Privilege Postures & Operating Fences
+
+- **Own Estate Only, Enforced by Declaration:** Zero ambient network discovery; wildcards are rejected.
+- **Zero Telemetry & Zero Unsolicited Network Calls:** Never phones home; never auto-fetches KB updates.
+- **GUI Exposure Fence:** Localhost (`127.0.0.1`) by default; non-loopback binds refuse to start without both `--allow-remote` and a constant-time verified Bearer `--auth-token`.
+- **No Readiness Scores:** Exact class counts and ordered exposure queue only (`harvestable-now` → `forge-later` → `breaks-at-q`).
+- **No Silent Mutations:** Every fix enforces `propose → confirm → snapshot → atomic write → validate (or rollback) → dual-signed record`.
+
+---
+
+## Ecosystem Integrations & Third-Party OSS Licenses
+
+| Package / Standard | Version | License | Primary Role |
+|---|---|---|---|
+| `github.com/cloudflare/circl` | `v1.6.5` | BSD-3-Clause | NIST FIPS 204 ML-DSA-65 post-quantum signatures |
+| `golang.org/x/crypto` | `v0.59.0` | BSD-3-Clause | Agentless SSH client and scrypt local CA key protection |
+| `golang.org/x/sys` | `v0.50.0` | BSD-3-Clause | OS-level system calls and cross-platform support |
+| `gopkg.in/yaml.v3` | `v3.0.1` | MIT / Apache-2.0 | YAML `ScopeDeclaration` parsing |
+| CycloneDX CBOM | `1.6` | Apache-2.0 | Standard Cryptography Bill of Materials export |
+| DSSE + RFC 8785 JCS | `v1` | Apache-2.0 | Canonical dual-signed provenance envelopes |
+
+---
+
+## Federal DevSecOps, Security & Community Standards
+
+- **Empirical Verification Reports:** [reports/fedsecops_report.md](reports/fedsecops_report.md) · [reports/fedsecops_summary.json](reports/fedsecops_summary.json)
+- **Vulnerability Disclosure:** [SECURITY.md](SECURITY.md) (`security@g1163rt.ai`)
+- **Contributing & Governance:** [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- **License:** Apache License 2.0 — see [LICENSE](LICENSE).

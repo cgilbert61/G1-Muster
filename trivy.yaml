@@ -1,0 +1,10 @@
+# Trivy configuration for G1 Muster (offline/local-friendly)
+severity:
+  - CRITICAL
+  - HIGH
+  - MEDIUM
+exit-code: 0
+skip-dirs:
+  - .git
+  - .muster
+  - examples/mock-demo

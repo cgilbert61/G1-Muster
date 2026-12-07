@@ -1,0 +1,32 @@
+# Compiled binaries and release artifacts
+/muster
+/muster.exe
+*.exe
+dist/
+release-dist/
+bin/
+
+# Private keys, certificates, and operator credentials (never commit)
+*-keys.json
+muster-keys.json
+muster-pub.json
+gui-token.txt
+*.key
+*.pem
+*.der
+*.p12
+*.pfx
+*.mldsa65
+
+# Generated postures, projections, CBOMs, and local scratch outputs
+*.dsse.json
+pc-posture*.json
+posture*.json
+cbom*.json
+.muster/
+.muster-data/
+out/
+coverage.out
+
+# Keep curated reproducible example outputs if explicitly tracked
+!examples/mock-demo/out/**

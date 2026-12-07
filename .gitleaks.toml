@@ -1,0 +1,11 @@
+title = "G1 Muster Gitleaks Configuration"
+
+[allowlist]
+  description = "Allow test fixtures, golden vectors, and local demo scratch artifacts"
+  paths = [
+    '''internal/crypto/dual_signing_test\.go''',
+    '''internal/fixtures/.*''',
+    '''examples/mock-demo/.*''',
+    '''\.muster/.*''',
+    '''vendor/.*''',
+  ]

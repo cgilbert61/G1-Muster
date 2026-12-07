@@ -1,0 +1,35 @@
+services:
+  g1-muster-gui:
+    image: ghcr.io/cgilbert61/g1-muster:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: g1-muster-gui
+    restart: unless-stopped
+    profiles: ["core", "demo"]
+    ports:
+      - "127.0.0.1:${MUSTER_PORT:-8088}:8080"
+    volumes:
+      - "${MUSTER_DATA_DIR:-./.muster-data}:/data:ro"
+      - "${MUSTER_PC_HOME:-${HOME:-.}}:/pc-home:ro"
+    command:
+      - "gui"
+      - "--listen"
+      - "0.0.0.0:8080"
+      - "--allow-remote"
+      - "--auth-token"
+      - "${MUSTER_AUTH_TOKEN:?Set MUSTER_AUTH_TOKEN before starting remote/Docker GUI}"
+      - "--key"
+      - "/data/muster-keys.json"
+      - "--kb"
+      - "/data/muster-kb.dsse.json"
+      - "--kb-pub"
+      - "/data/muster-pub.json"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["/muster", "version"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

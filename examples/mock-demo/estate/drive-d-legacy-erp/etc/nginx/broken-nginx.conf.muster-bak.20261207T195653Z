@@ -1,0 +1,3 @@
+server {
+    listen 443 ssl;
+    INVALID_DIRECTIVE_SYNTAX_ERROR

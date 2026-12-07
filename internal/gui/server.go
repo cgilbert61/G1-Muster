@@ -1,0 +1,509 @@
+package gui
+
+import (
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/cgilbert61/G1-Muster/internal/cloud"
+	awscloud "github.com/cgilbert61/G1-Muster/internal/cloud/aws"
+	azurecloud "github.com/cgilbert61/G1-Muster/internal/cloud/azure"
+	gcpcloud "github.com/cgilbert61/G1-Muster/internal/cloud/gcp"
+	"github.com/cgilbert61/G1-Muster/internal/crypto"
+	"github.com/cgilbert61/G1-Muster/internal/fix"
+	"github.com/cgilbert61/G1-Muster/internal/investigate"
+	"github.com/cgilbert61/G1-Muster/internal/kb"
+	"github.com/cgilbert61/G1-Muster/internal/model"
+	"github.com/cgilbert61/G1-Muster/internal/posture"
+	"github.com/cgilbert61/G1-Muster/internal/render"
+	"github.com/cgilbert61/G1-Muster/internal/scan"
+)
+
+//go:embed assets/*
+var embeddedAssets embed.FS
+
+// Config configures the local web GUI server and its exposure fence.
+type Config struct {
+	ListenAddr  string
+	AllowRemote bool
+	AuthToken   string
+	KeyRing     *crypto.KeyRing
+	ScanEngine  *scan.Engine
+	FixEngine   *fix.Engine
+	LoadedKB    *kb.LoadedKB
+}
+
+// ValidateListenPolicy enforces the GUI exposure fence: localhost-only by default;
+// binding beyond localhost requires both AllowRemote=true and a non-empty AuthToken.
+func ValidateListenPolicy(listenAddr string, allowRemote bool, authToken string) error {
+	if listenAddr == "" {
+		return errors.New("listen address required")
+	}
+	host, _, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return fmt.Errorf("invalid listen address %q: %w", listenAddr, err)
+	}
+	isLoopback := host == "127.0.0.1" || host == "localhost" || host == "::1"
+	if !isLoopback {
+		if !allowRemote || strings.TrimSpace(authToken) == "" {
+			return fmt.Errorf("GUI exposure fence: refusing non-localhost bind %q without both --allow-remote and --auth-token", listenAddr)
+		}
+	}
+	return nil
+}
+
+// NewHandler constructs the HTTP handler serving embedded assets and CLI-parity API endpoints.
+func NewHandler(cfg Config) (http.Handler, error) {
+	if err := ValidateListenPolicy(cfg.ListenAddr, cfg.AllowRemote, cfg.AuthToken); err != nil {
+		return nil, err
+	}
+	sub, err := fs.Sub(embeddedAssets, "assets")
+	if err != nil {
+		return nil, err
+	}
+	fileSrv := http.FileServer(http.FS(sub))
+
+	mux := http.NewServeMux()
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		fileSrv.ServeHTTP(w, r)
+	}))
+
+	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":          "ok",
+			"signing_profile": crypto.SigningProfileDual,
+			"cli_parity":      true,
+		})
+	})
+
+	// Dynamic root discovery so the file browser works on ANY Windows, Linux, or Docker host
+	// without hardcoding any username or drive letter.
+	mux.HandleFunc("/api/fs/roots", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		type rootEntry struct {
+			Label string `json:"label"`
+			Path  string `json:"path"`
+		}
+		var roots []rootEntry
+		seen := map[string]bool{}
+		add := func(label, p string) {
+			if p == "" || seen[p] {
+				return
+			}
+			if info, err := os.Stat(p); err == nil && info.IsDir() {
+				seen[p] = true
+				roots = append(roots, rootEntry{Label: label, Path: p})
+			}
+		}
+		if runtime.GOOS == "windows" {
+			if home, err := os.UserHomeDir(); err == nil {
+				add("User Home", home)
+			}
+			for _, drive := range "CDEFGHIJKLMNOPQRSTUVWXYZ" {
+				dp := string(drive) + `:\`
+				add(string(drive)+": Drive", dp)
+			}
+		} else {
+			add("Mounted PC / Host", "/pc-home")
+			add("Mounted Host", "/host")
+			add("Demo Drives", "/demo-estate")
+			if home, err := os.UserHomeDir(); err == nil && home != "/" {
+				add("User Home", home)
+			}
+			add("Root (/)", "/")
+		}
+		knownRoot := ""
+		if runtime.GOOS != "windows" {
+			if info, err := os.Stat("/pc-home"); err == nil && info.IsDir() {
+				knownRoot = "/pc-home"
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"os":              runtime.GOOS,
+			"roots":           roots,
+			"known_locations": scan.KnownCryptoDirs(knownRoot, nil),
+			"default_pc_root": knownRoot,
+		})
+	})
+
+	// Read-only filesystem browser for the local GUI file/folder selector popup.
+	mux.HandleFunc("/api/fs/browse", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		reqPath := strings.TrimSpace(r.URL.Query().Get("path"))
+		if reqPath == "" {
+			if _, err := os.Stat("/demo-estate"); err == nil {
+				reqPath = "/demo-estate"
+			} else if wd, err := os.Getwd(); err == nil {
+				reqPath = wd
+			} else {
+				reqPath = "/"
+			}
+		}
+		cleanPath := filepath.Clean(reqPath)
+		entries, err := os.ReadDir(cleanPath)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("cannot read directory %q: %v", cleanPath, err))
+			return
+		}
+		type fsItem struct {
+			Name  string `json:"name"`
+			Path  string `json:"path"`
+			IsDir bool   `json:"is_dir"`
+			Size  int64  `json:"size,omitempty"`
+		}
+		var dirs, files []fsItem
+		for _, e := range entries {
+			name := e.Name()
+			if name == ".git" || name == ".muster-cap" {
+				continue
+			}
+			full := filepath.Join(cleanPath, name)
+			if e.IsDir() {
+				dirs = append(dirs, fsItem{Name: name, Path: full, IsDir: true})
+			} else {
+				var sz int64
+				if info, iErr := e.Info(); iErr == nil {
+					sz = info.Size()
+				}
+				files = append(files, fsItem{Name: name, Path: full, IsDir: false, Size: sz})
+			}
+		}
+		sort.Slice(dirs, func(i, j int) bool { return dirs[i].Name < dirs[j].Name })
+		sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+		parent := filepath.Dir(cleanPath)
+		if parent == cleanPath {
+			parent = ""
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"path":   cleanPath,
+			"parent": parent,
+			"items":  append(dirs, files...),
+		})
+	})
+
+	mux.HandleFunc("/api/demo/pc-fast-scan", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		out := scan.SimulatePCFastScan()
+		built, err := posture.BuildEstatePosture(cfg.KeyRing, out, model.DefaultPostureExpiry(), time.Now().UTC())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"simulated_demo": true,
+			"posture_sha256": built.PostureSHA256,
+			"envelope":       built.PostureEnvelope,
+			"report":         render.BuildReportDocument(built.PosturePayload, built.PostureSHA256),
+			"human":          render.RenderHuman(built.PosturePayload, built.PostureSHA256),
+		})
+	})
+
+	mux.HandleFunc("/api/scan", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var rawReq map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&rawReq); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var scope model.ScopeDeclaration
+		var awsCreds struct {
+			AccessKey    string `json:"access_key"`
+			SecretKey    string `json:"secret_key"`
+			SessionToken string `json:"session_token"`
+		}
+		var azureCreds struct {
+			AccessToken string `json:"access_token"`
+		}
+		var gcpCreds struct {
+			AccessToken string `json:"access_token"`
+		}
+		if scopeRaw, wrapped := rawReq["scope"]; wrapped {
+			if err := json.Unmarshal(scopeRaw, &scope); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if credRaw, ok := rawReq["aws_credentials"]; ok {
+				_ = json.Unmarshal(credRaw, &awsCreds)
+			}
+			if credRaw, ok := rawReq["azure_credentials"]; ok {
+				_ = json.Unmarshal(credRaw, &azureCreds)
+			}
+			if credRaw, ok := rawReq["gcp_credentials"]; ok {
+				_ = json.Unmarshal(credRaw, &gcpCreds)
+			}
+		} else {
+			reEncoded, _ := json.Marshal(rawReq)
+			if err := json.Unmarshal(reEncoded, &scope); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+
+		scanEng := cfg.ScanEngine
+		if awsCreds.AccessKey != "" || azureCreds.AccessToken != "" || gcpCreds.AccessToken != "" {
+			provs := map[string]cloud.Provider{
+				"aws":   awscloud.NewProvider(nil),
+				"azure": azurecloud.NewProvider(nil),
+				"gcp":   gcpcloud.NewProvider(nil),
+			}
+			if awsCreds.AccessKey != "" && awsCreds.SecretKey != "" {
+				p := awscloud.NewProvider(nil)
+				p.AccessKey = awsCreds.AccessKey
+				p.SecretKey = awsCreds.SecretKey
+				p.SessionTok = awsCreds.SessionToken
+				provs["aws"] = p
+			}
+			if azureCreds.AccessToken != "" {
+				p := azurecloud.NewProvider(nil)
+				p.AccessToken = azureCreds.AccessToken
+				provs["azure"] = p
+			}
+			if gcpCreds.AccessToken != "" {
+				p := gcpcloud.NewProvider(nil)
+				p.AccessToken = gcpCreds.AccessToken
+				provs["gcp"] = p
+			}
+			scanEng = scan.NewEngine(provs, cfg.ScanEngine.DialFunc)
+		}
+
+		out, err := scanEng.Run(r.Context(), scope)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		built, err := posture.BuildEstatePosture(cfg.KeyRing, out, model.DefaultPostureExpiry(), time.Now().UTC())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"posture_sha256": built.PostureSHA256,
+			"envelope":       built.PostureEnvelope,
+			"report":         render.BuildReportDocument(built.PosturePayload, built.PostureSHA256),
+			"human":          render.RenderHuman(built.PosturePayload, built.PostureSHA256),
+		})
+	})
+
+	mux.HandleFunc("/api/cbom", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var env crypto.DSSEEnvelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, hash, err := posture.DecodePosture(env)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		cbomBytes, err := render.RenderCBOM(p, hash)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(cbomBytes)
+	})
+
+	mux.HandleFunc("/api/investigate", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if cfg.LoadedKB == nil {
+			writeErr(w, http.StatusPreconditionFailed, "no verified external knowledge base loaded")
+			return
+		}
+		var env crypto.DSSEEnvelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, hash, err := posture.DecodePosture(env)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		inv := investigate.Investigate(p, hash, cfg.LoadedKB)
+		ledger, _ := investigate.RenderVendorGapLedger(inv)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"investigation": inv,
+			"ledger":        ledger,
+		})
+	})
+
+	mux.HandleFunc("/api/project", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if cfg.LoadedKB == nil {
+			writeErr(w, http.StatusPreconditionFailed, "no verified external knowledge base loaded")
+			return
+		}
+		var req struct {
+			Envelope           crypto.DSSEEnvelope `json:"envelope"`
+			SelectedFixClasses []model.FixClass    `json:"selected_fix_classes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, hash, err := posture.DecodePosture(req.Envelope)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		inv := investigate.Investigate(p, hash, cfg.LoadedKB)
+		projEnv, projPayload, projHash, err := fix.ProjectStance(cfg.KeyRing, p, hash, inv, req.SelectedFixClasses, time.Now().UTC())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"projection_sha256": projHash,
+			"envelope":          projEnv,
+			"payload":           projPayload,
+		})
+	})
+
+	mux.HandleFunc("/api/fix/propose", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req fix.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		prop, err := cfg.FixEngine.Propose(r.Context(), req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, prop)
+	})
+
+	mux.HandleFunc("/api/fix/apply", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req fix.Request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if req.Confirmation.Channel == "" {
+			req.Confirmation.Channel = "gui"
+		}
+		res, err := cfg.FixEngine.Apply(r.Context(), req)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"fix_sha256": res.SHA256,
+			"envelope":   res.Envelope,
+			"payload":    res.Payload,
+		})
+	})
+
+	mux.HandleFunc("/api/verify", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var env crypto.DSSEEnvelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		rep := posture.VerifyPostureEnvelope(cfg.KeyRing, env, time.Now().UTC())
+		writeJSON(w, http.StatusOK, map[string]any{
+			"report": rep,
+			"plain":  render.RenderVerifyPlain(rep),
+		})
+	})
+
+	mux.HandleFunc("/api/delta", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			OldEnvelope crypto.DSSEEnvelope `json:"old_envelope"`
+			NewEnvelope crypto.DSSEEnvelope `json:"new_envelope"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		oldP, oldH, err := posture.DecodePosture(req.OldEnvelope)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		newP, newH, err := posture.DecodePosture(req.NewEnvelope)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		delta, plain := render.RenderDelta(oldP, oldH, newP, newH)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"delta": delta,
+			"plain": plain,
+		})
+	})
+
+	// Wrap with bearer token authentication whenever AuthToken is set
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cfg.AuthToken != "" && strings.HasPrefix(r.URL.Path, "/api/") {
+			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if subtle.ConstantTimeCompare([]byte(got), []byte(cfg.AuthToken)) != 1 {
+				writeErr(w, http.StatusUnauthorized, "missing or invalid bearer token")
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	}), nil
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}

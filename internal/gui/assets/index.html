@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>G1 Muster — Post-Quantum Estate Scanner &amp; Fixer</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-alt: #0f172a;
+      --border: #253352;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --accent-ink: #082f49;
+      --badge-bg: #0c4a6e;
+      --badge-text: #bae6fd;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --purple: #a78bfa;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    :root[data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --accent-ink: #ffffff;
+      --badge-bg: #e0f2fe;
+      --badge-text: #0369a1;
+      --ok: #15803d;
+      --warn: #b45309;
+      --err: #b91c1c;
+      --purple: #6d28d9;
+      --shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: var(--shadow);
+    }
+    .brand { display: flex; align-items: center; gap: 0.85rem; }
+    .brand img {
+      width: 42px;
+      height: 42px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .brand h1 { margin: 0; font-size: 1.15rem; letter-spacing: -0.01em; }
+    .brand .sub { font-size: 0.78rem; color: var(--muted); }
+
+    .header-actions { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+    }
+    .theme-btn {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.4rem 0.75rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+
+    nav.tabs {
+      max-width: 1180px;
+      margin: 1.25rem auto 0;
+      padding: 0 1rem;
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font-weight: 600;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    main {
+      max-width: 1180px;
+      margin: 1rem auto 2.5rem;
+      padding: 0 1rem;
+    }
+    .panel { display: none; gap: 1rem; flex-direction: column; }
+    .panel.active { display: flex; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.15rem;
+      box-shadow: var(--shadow);
+    }
+    .card h2 { margin: 0 0 0.35rem; font-size: 1rem; color: var(--accent); }
+    .card h3 { margin: 0.5rem 0 0.35rem; font-size: 0.92rem; }
+    .hint { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.85rem; }
+
+    label { display: block; font-size: 0.8rem; font-weight: 600; margin: 0.55rem 0 0.25rem; color: var(--muted); }
+    input[type="text"], input[type="password"], select, textarea {
+      width: 100%;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.5rem 0.65rem;
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+    textarea, code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+
+    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .ep-row { display: grid; grid-template-columns: 1.6fr 0.7fr 1.2fr auto; gap: 0.45rem; margin-bottom: 0.45rem; align-items: center; }
+
+    .btn {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border: none;
+      border-radius: 7px;
+      padding: 0.55rem 1.05rem;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn.secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .btn.danger { background: var(--err); color: #ffffff; }
+    .btn.sm { padding: 0.35rem 0.65rem; font-size: 0.78rem; }
+
+    .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+    .count-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem;
+      text-align: center;
+    }
+    .count-box span { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .count-box strong { display: block; font-size: 1.65rem; margin-top: 0.2rem; }
+    .c-pqc strong { color: var(--ok); }
+    .c-hybrid strong { color: var(--accent); }
+    .c-classical strong { color: var(--warn); }
+    .c-unknown strong { color: var(--purple); }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 0.5rem; }
+    th, td { text-align: left; padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 700;
+    }
+    .pill-harvest { background: rgba(239, 68, 68, 0.18); color: var(--err); }
+    .pill-forge { background: rgba(245, 158, 11, 0.18); color: var(--warn); }
+    .pill-breaks { background: rgba(167, 139, 250, 0.18); color: var(--purple); }
+    .pill-class { background: var(--badge-bg); color: var(--badge-text); }
+
+    pre {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem;
+      overflow-x: auto;
+      font-size: 0.81rem;
+      white-space: pre-wrap;
+      margin: 0.5rem 0 0;
+    }
+    .status-bar {
+      padding: 0.65rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      font-size: 0.84rem;
+      display: none;
+    }
+    .status-bar.show { display: block; }
+    .status-bar.err { border-color: var(--err); color: var(--err); }
+    .status-bar.ok { border-color: var(--ok); color: var(--ok); }
+
+    details summary { cursor: pointer; font-weight: 600; font-size: 0.85rem; color: var(--accent); }
+
+    /* Modal File/Folder Selector Popup */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 720px;
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .modal-head, .modal-foot {
+      padding: 0.85rem 1.1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .modal-foot { border-bottom: none; border-top: 1px solid var(--border); }
+    .modal-body { padding: 0.85rem 1.1rem; overflow-y: auto; flex: 1; }
+    .fs-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.4rem 0.55rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.85rem;
+      gap: 0.5rem;
+    }
+    .fs-row:hover { background: var(--surface-alt); }
+    .fs-dir-link { color: var(--accent); font-weight: 600; cursor: pointer; background: none; border: none; padding: 0; font-size: 0.85rem; text-align: left; }
+    .chip-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-family: ui-monospace, monospace;
+    }
+    .chip button { background: none; border: none; color: inherit; cursor: pointer; font-weight: 700; padding: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="/g1_logo.jpg" alt="G1163RT Security Labs Logo" />
+      <div>
+        <h1>G1 Muster</h1>
+        <div class="sub">Post-Quantum Estate Scanner &amp; Fixer · G1163RT Security Labs</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="badge">dual-signed: Ed25519 + ML-DSA (FIPS 204)</span>
+      <button class="theme-btn" id="themeToggle" onclick="toggleTheme()">Light Mode</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" onclick="switchTab('configure', this)">1. Configure &amp; Scan</button>
+    <button class="tab-btn" onclick="switchTab('report', this)">2. Report &amp; Exposure Queue</button>
+    <button class="tab-btn" onclick="switchTab('fix', this)">3. Propose &amp; Fix</button>
+    <button class="tab-btn" onclick="switchTab('verify', this)">4. Verify Record</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: POINT-AND-SHOOT CONFIGURE & SCAN -->
+    <section id="tab-configure" class="panel active">
+      <div class="card">
+        <h2>Session Auth &amp; Estate Identity</h2>
+        <p class="hint">Own estate only, enforced by declaration. Zero telemetry, zero undeclared discovery, zero readiness scores — counts per class and the exposure queue only.</p>
+        <div class="grid-2">
+          <div>
+            <label for="authTokenInput">Bearer Token (required when GUI runs in Docker / remote bind)</label>
+            <input id="authTokenInput" type="password" placeholder="Paste gui-token.txt value here" oninput="saveToken()" />
+          </div>
+          <div>
+            <label for="estateName">Estate Name</label>
+            <input id="estateName" type="text" value="my-estate" oninput="syncScopePreview()" />
+          </div>
+        </div>
+        <label for="neverDeclared">Never Declared / Explicitly Out-of-Scope Notes (comma-separated)</label>
+        <input id="neverDeclared" type="text" value="corporate-workstations, third-party-saas" oninput="syncScopePreview()" />
+      </div>
+
+      <div class="grid-2">
+        <!-- LOCAL DIRECTORY / PC PATH -->
+        <div class="card">
+          <h2>Local Directory on PC / Host Root</h2>
+          <p class="hint">Point at any declared folder containing PEM/DER certificates, signing keys, or nginx/Apache/HAProxy/sshd configs. In Docker, mount the PC folder (e.g. <code>-v d:\my-certs:/host:ro</code>) and enter <code>/host</code>. On the bare Windows/Linux binary, enter the direct path (e.g. <code>d:\my-certs</code>).</p>
+          <label for="localHostID">Host / Directory Label</label>
+          <input id="localHostID" type="text" value="local-pc-dir" oninput="syncScopePreview()" />
+          <label for="localDirPath">Directory or Drive to Scan</label>
+          <div class="row">
+            <input id="localDirPath" type="text" placeholder="e.g. C:\, D:\, /pc-home, or /demo-estate" style="flex:1" oninput="syncScopePreview()" />
+            <button class="btn secondary sm" type="button" onclick="openFileBrowser()">Browse Folders / Files...</button>
+          </div>
+          <div id="quickDrivePills" class="row" style="margin-top:0.45rem"></div>
+
+          <div style="margin-top:0.75rem;padding-top:0.65rem;border-top:1px solid var(--border)">
+            <label for="localScanMode" style="margin-top:0">Scan Strategy (attested in signed coverage statement)</label>
+            <select id="localScanMode" onchange="onScanModeChange()">
+              <option value="targeted" selected>Fast Targeted Scan — Known Crypto Locations (1–3s)</option>
+              <option value="full">Full Drive / Directory Sweep — Shadow-Key Hunt (slower)</option>
+            </select>
+
+            <div id="certStoreWrap" style="margin-top:0.5rem">
+              <label style="display:inline-flex;align-items:center;gap:0.4rem;margin:0;color:var(--text);font-weight:500;cursor:pointer">
+                <input id="includeCertStore" type="checkbox" onchange="syncScopePreview()" />
+                Include Windows Certificate Store (<code>CurrentUser\My</code>, <code>LocalMachine\My</code>, <code>Root</code>, <code>CA</code>)
+              </label>
+            </div>
+
+            <div id="targetedOptionsWrap" style="margin-top:0.55rem">
+              <div id="knownLocationsPreview" class="hint" style="margin:0 0 0.45rem;font-size:0.77rem">
+                Jumps directly to known OS, SSH, TLS server, and user key/cert directories — skips unrelated drive files.
+              </div>
+              <label for="extraDirsInput" style="margin-top:0.35rem">Extra Folders to Include (optional, comma-separated)</label>
+              <input id="extraDirsInput" type="text" placeholder="e.g. D:\my-certs, D:\projects\tls" oninput="syncScopePreview()" />
+            </div>
+
+            <div id="fullSweepFiltersWrap" style="display:none;margin-top:0.6rem">
+              <div class="row" style="justify-content:space-between;margin-bottom:0.35rem">
+                <span style="font-size:0.8rem;font-weight:600;color:var(--muted)">Full-Sweep Directory Filters</span>
+                <span id="onlyDirBadge" class="badge" style="display:none"></span>
+              </div>
+              <div class="row" style="gap:0.85rem;font-size:0.82rem">
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;color:var(--text);font-weight:400"><input id="skipWindows" type="checkbox" checked onchange="onSkipCheckboxChange()" /> Skip Windows</label>
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;color:var(--text);font-weight:400"><input id="skipAppData" type="checkbox" checked onchange="onSkipCheckboxChange()" /> Skip AppData</label>
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;color:var(--text);font-weight:400"><input id="skipNodeModules" type="checkbox" checked onchange="onSkipCheckboxChange()" /> Skip node_modules</label>
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;color:var(--text);font-weight:400"><input id="skipVendor" type="checkbox" onchange="onSkipCheckboxChange()" /> Skip vendor</label>
+              </div>
+              <div class="row" style="margin-top:0.45rem">
+                <button class="btn secondary sm" type="button" onclick="includeAllDirs()">Include All</button>
+                <button class="btn secondary sm" type="button" onclick="setOnlyDir('vendor')">Scan Only vendor</button>
+                <button class="btn secondary sm" type="button" onclick="setOnlyDir('appdata')">Scan Only AppData</button>
+                <button class="btn secondary sm" type="button" onclick="resetDirFilters()">Reset Defaults</button>
+              </div>
+            </div>
+          </div>
+          <div id="selectedFilesWrap" style="display:none;margin-top:0.5rem">
+            <div class="row" style="justify-content:space-between">
+              <span class="hint" style="margin:0">Granular files selected (leave empty to scan entire directory):</span>
+              <button class="btn secondary sm" type="button" onclick="clearSelectedFiles()">Clear Files</button>
+            </div>
+            <div id="selectedFilesChips" class="chip-list"></div>
+          </div>
+          <label for="sshHostAddr">Optional Remote Linux Host over SSH (host:22)</label>
+          <div class="row">
+            <input id="sshHostAddr" type="text" placeholder="10.0.1.20:22" style="flex:1" oninput="syncScopePreview()" />
+            <input id="sshUser" type="text" placeholder="ssh user" style="width:120px" oninput="syncScopePreview()" />
+          </div>
+        </div>
+
+        <!-- CLOUD PROVIDER (DYNAMIC DROPDOWN: AWS / AZURE / GCP / OTHER) -->
+        <div class="card">
+          <h2>Cloud Provider &amp; Storage Bucket (Read-Only)</h2>
+          <p class="hint" id="cloudProviderHint">Select a cloud provider. AWS, Microsoft Azure, and Google Cloud Platform (GCP) are all active in v2 behind the unified <code>cloud.Provider</code> interface (read-only by default).</p>
+
+          <label for="cloudProvider">Cloud Provider</label>
+          <select id="cloudProvider" onchange="onCloudProviderChange()">
+            <option value="aws">Amazon Web Services (AWS) — Active</option>
+            <option value="azure">Microsoft Azure — Active (v2 ARM API)</option>
+            <option value="gcp">Google Cloud Platform (GCP) — Active (v2 KMS / Compute / GCS)</option>
+            <option value="other">Other Cloud Provider — Custom Endpoint / Probing</option>
+          </select>
+
+          <div id="cloudPhase2Banner" class="status-bar" style="margin-top:0.6rem"></div>
+
+          <div id="otherProviderWrap" style="display:none">
+            <label for="otherProviderName">Provider Name</label>
+            <input id="otherProviderName" type="text" placeholder="e.g. oracle-cloud, digitalocean, cloudflare" oninput="syncScopePreview()" />
+          </div>
+
+          <div class="row">
+            <div style="flex:1">
+              <label for="awsAccountID" id="cloudAccountLabel">AWS Account ID</label>
+              <input id="awsAccountID" type="text" placeholder="123456789012" oninput="syncScopePreview()" />
+            </div>
+            <div style="width:150px">
+              <label for="awsRegion" id="cloudRegionLabel">AWS Region</label>
+              <input id="awsRegion" type="text" value="us-east-1" oninput="syncScopePreview()" />
+            </div>
+          </div>
+
+          <label for="awsS3Buckets" id="cloudBucketLabel">AWS S3 Bucket Name(s) (comma-separated, e.g. my-bucket or s3://my-bucket)</label>
+          <input id="awsS3Buckets" type="text" placeholder="my-estate-archive-bucket" oninput="syncScopePreview()" />
+
+          <div id="cloudEndpointWrap" style="display:none">
+            <label for="cloudEndpointURL">Custom API Endpoint URL (optional)</label>
+            <input id="cloudEndpointURL" type="text" placeholder="https://api.provider.example.com" oninput="syncScopePreview()" />
+          </div>
+
+          <details id="awsCredsDetails" style="margin-top:0.65rem">
+            <summary>Optional Read-Only AWS Credentials (or leave blank to use env credentials)</summary>
+            <label for="awsAccessKey">AWS Access Key ID</label>
+            <input id="awsAccessKey" type="text" placeholder="AKIA..." />
+            <label for="awsSecretKey">AWS Secret Access Key</label>
+            <input id="awsSecretKey" type="password" placeholder="Secret key (never stored)" />
+            <label for="awsSessionToken">AWS Session Token (optional)</label>
+            <input id="awsSessionToken" type="password" placeholder="STS session token" />
+          </details>
+
+          <details id="azureCredsDetails" style="margin-top:0.65rem;display:none">
+            <summary>Optional Read-Only Azure OAuth2 Bearer Token (or leave blank for AZURE_ACCESS_TOKEN)</summary>
+            <label for="azureAccessToken">Azure ARM Access Token (e.g. from <code>az account get-access-token</code>)</label>
+            <input id="azureAccessToken" type="password" placeholder="eyJ0eXAiOiJKV1Qi... (never stored)" />
+          </details>
+
+          <details id="gcpCredsDetails" style="margin-top:0.65rem;display:none">
+            <summary>Optional Read-Only GCP OAuth2 Access Token (or leave blank for GCP_ACCESS_TOKEN)</summary>
+            <label for="gcpAccessToken">GCP Access Token (e.g. from <code>gcloud auth print-access-token</code>)</label>
+            <input id="gcpAccessToken" type="password" placeholder="ya29.... (never stored)" />
+          </details>
+        </div>
+      </div>
+
+      <!-- NETWORK ENDPOINTS -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <h2>Declared Network Endpoints (TLS / SSH Probing)</h2>
+            <p class="hint" style="margin-bottom:0.4rem">Probe live TLS 1.3 (X25519MLKEM768 hybrid key exchange) and SSH KEX endpoints you own.</p>
+          </div>
+          <button class="btn secondary sm" onclick="addEndpointRow('', 'tls', '')">+ Add Endpoint</button>
+        </div>
+        <div id="endpointList" style="margin-top:0.5rem"></div>
+      </div>
+
+      <!-- LAUNCH BAR + JSON PREVIEW -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div class="row">
+            <button class="btn" onclick="launchPointAndShootScan()">Scan Estate &amp; Generate Report</button>
+            <button class="btn secondary" onclick="runSimulatedPCFastScanDemo()">⚡ Simulate PC Fast Scan (Demo)</button>
+            <button class="btn secondary" onclick="loadQuickDemoTarget()">Fill /demo-estate Demo Target</button>
+          </div>
+          <span class="hint" style="margin:0">Produces dual-signed Ed25519 + ML-DSA-65 posture record</span>
+        </div>
+        <div id="scanStatus" class="status-bar" style="margin-top:0.75rem"></div>
+        <details style="margin-top:0.85rem">
+          <summary>Advanced: Inspect / Edit Generated ScopeDeclaration JSON</summary>
+          <textarea id="scopeInput" rows="10" style="margin-top:0.5rem"></textarea>
+        </details>
+      </div>
+    </section>
+
+    <!-- TAB 2: REPORT & EXPOSURE QUEUE -->
+    <section id="tab-report" class="panel">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <h2>Estate Post-Quantum Posture Report</h2>
+            <div class="hint" id="reportMeta">Run a scan on the Configure &amp; Scan page to generate your signed posture report.</div>
+          </div>
+          <div class="row">
+            <button class="btn secondary sm" onclick="runInvestigate()">Investigate Gaps</button>
+            <button class="btn secondary sm" onclick="runProject()">Paper Projection</button>
+            <button class="btn secondary sm" onclick="downloadCBOM()">Download CBOM (CycloneDX 1.6)</button>
+            <button class="btn secondary sm" onclick="downloadPosture()">Download Posture DSSE</button>
+          </div>
+        </div>
+
+        <div id="reportWarning" class="status-bar" style="margin-top:0.75rem"></div>
+
+        <div id="investigatePanel" class="card" style="display:none;margin-top:0.75rem;background:var(--surface-alt)">
+          <div class="row" style="justify-content:space-between">
+            <h3 id="investigateTitle" style="margin:0;color:var(--accent)">Investigation / Paper Projection</h3>
+            <button class="btn secondary sm" type="button" onclick="document.getElementById('investigatePanel').style.display='none'">Hide</button>
+          </div>
+          <pre id="investigateOut" style="max-height:360px;overflow-y:auto"></pre>
+        </div>
+
+        <div class="counts">
+          <div class="count-box c-pqc"><span>pqc</span><strong id="cntPQC">0</strong></div>
+          <div class="count-box c-hybrid"><span>hybrid</span><strong id="cntHybrid">0</strong></div>
+          <div class="count-box c-classical"><span>classical-only</span><strong id="cntClassical">0</strong></div>
+          <div class="count-box c-unknown"><span>unknown</span><strong id="cntUnknown">0</strong></div>
+        </div>
+
+        <h3>Exposure Queue (harvestable-now → forge-later → breaks-at-q)</h3>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Exposure</th>
+                <th>Class</th>
+                <th>Scope</th>
+                <th>Target</th>
+                <th>Summary</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="exposureTableBody">
+              <tr><td colspan="6" class="hint">No scan results yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Signed Coverage Statement</h2>
+        <pre id="coverageOut">No posture record loaded.</pre>
+      </div>
+    </section>
+
+    <!-- TAB 3: PROPOSE & FIX -->
+    <section id="tab-fix" class="panel">
+      <div class="card">
+        <h2>Propose &amp; Confirm Fix Flow (CLI Parity)</h2>
+        <p class="hint">Propose is always the default and writes nothing. Applying requires explicit confirmation and produces a dual-signed fix record identical in structure and signature basis to the CLI.</p>
+        <div class="grid-2">
+          <div>
+            <label for="fixScopeID">Scope ID</label>
+            <input id="fixScopeID" type="text" value="local-pc-dir" />
+          </div>
+          <div>
+            <label for="fixClass">Fix Class</label>
+            <select id="fixClass" onchange="renderFixClassPlaceholder()">
+              <option value="hybrid-tls">hybrid-tls (X25519MLKEM768 + TLS 1.3)</option>
+              <option value="ssh-hybrid-kex">ssh-hybrid-kex (mlkem768x25519-sha256)</option>
+              <option value="key-pairing">key-pairing (ML-DSA-65 alongside signing key)</option>
+              <option value="local-ca">local-ca (operator-managed ML-DSA CA)</option>
+              <option value="aws-key-cert">aws-key-cert (AWS PQ option)</option>
+            </select>
+          </div>
+        </div>
+        <label for="fixTarget">Target File Path or Cloud Resource ARN</label>
+        <input id="fixTarget" type="text" placeholder="/host/etc/nginx/nginx.conf" />
+        <div class="row" style="margin-top:0.75rem">
+          <button class="btn secondary" onclick="proposeFix()">1. Propose Diff (Read-Only)</button>
+          <label style="display:inline-flex;align-items:center;gap:0.4rem;margin:0;color:var(--text)">
+            <input id="fixConfirmCheck" type="checkbox" /> I reviewed the diff and confirm applying this fix
+          </label>
+          <button class="btn" onclick="applyFix()">2. Confirm &amp; Apply Fix</button>
+        </div>
+
+        <div id="fixPlainCard" class="card" style="margin-top:0.85rem;background:var(--surface-alt)">
+          <div class="row" style="justify-content:space-between;margin-bottom:0.4rem">
+            <h3 id="fixPlainTitle" style="margin:0;color:var(--accent)">Plain-English Fix Summary</h3>
+            <span id="fixPlainBadge" class="badge">Select a target &amp; click Propose</span>
+          </div>
+          <div id="fixPlainBody" style="font-size:0.88rem;line-height:1.55"></div>
+          <div id="fixDiffWrap" style="display:none;margin-top:0.65rem">
+            <div style="font-size:0.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:0.25rem">Proposed File / Config Change (Diff)</div>
+            <pre id="fixDiffOut" style="margin:0"></pre>
+          </div>
+        </div>
+
+        <details id="fixRawDetails" style="margin-top:0.75rem">
+          <summary>Technical JSON / Signed Record Output</summary>
+          <pre id="fixOut">No fix proposed yet.</pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- TAB 4: VERIFY MODE -->
+    <section id="tab-verify" class="panel">
+      <div class="card">
+        <h2>First-Class Verify Mode</h2>
+        <p class="hint">Paste any dual-signed G1 Muster DSSE posture record to verify authenticity, currency, and signed coverage in plain language.</p>
+        <textarea id="verifyInput" rows="8" placeholder="Paste DSSE posture envelope JSON here..."></textarea>
+        <div style="margin-top:0.6rem">
+          <button class="btn" onclick="verifyPosture()">Verify Posture Record</button>
+        </div>
+        <pre id="verifyOut">Waiting for posture envelope...</pre>
+      </div>
+    </section>
+    <!-- MODAL FILE & FOLDER SELECTOR POPUP -->
+    <div id="fsModal" class="modal-backdrop">
+      <div class="modal-box">
+        <div class="modal-head">
+          <strong>Select Folder or Granular Files to Scan</strong>
+          <button class="btn secondary sm" type="button" onclick="closeFileBrowser()">Close</button>
+        </div>
+        <div class="modal-body">
+          <div class="row" style="margin-bottom:0.5rem">
+            <input id="fsPathInput" type="text" placeholder="Enter directory path..." style="flex:1" />
+            <button class="btn secondary sm" type="button" onclick="browsePath(document.getElementById('fsPathInput').value)">Go</button>
+          </div>
+          <div id="fsRootsBar" class="row" style="margin-bottom:0.6rem"></div>
+          <div id="fsModalStatus" class="hint"></div>
+          <div id="fsList"></div>
+        </div>
+        <div class="modal-foot">
+          <span class="hint" style="margin:0" id="fsSelCount">0 granular files checked (optional)</span>
+          <div class="row">
+            <button class="btn secondary sm" type="button" onclick="applySelectedGranularFiles()">Use Checked Files Only</button>
+            <button class="btn sm" type="button" onclick="useCurrentFolderOnly()">Scan Entire Current Folder / Drive</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let lastEnvelope = null;
+    let lastPostureHash = '';
+    let selectedGranularFiles = [];
+    let onlyDirsFilter = [];
+    let fsCurrentPath = '';
+    let fsCheckedSet = new Set();
+
+    function onSkipCheckboxChange() {
+      onlyDirsFilter = [];
+      updateOnlyDirBadge();
+      syncScopePreview();
+    }
+    function includeAllDirs() {
+      document.getElementById('skipWindows').checked = false;
+      document.getElementById('skipAppData').checked = false;
+      document.getElementById('skipNodeModules').checked = false;
+      document.getElementById('skipVendor').checked = false;
+      onlyDirsFilter = [];
+      updateOnlyDirBadge();
+      syncScopePreview();
+    }
+    function setOnlyDir(dirName) {
+      onlyDirsFilter = [dirName];
+      if (dirName === 'vendor') document.getElementById('skipVendor').checked = false;
+      if (dirName === 'appdata') document.getElementById('skipAppData').checked = false;
+      updateOnlyDirBadge();
+      syncScopePreview();
+    }
+    function resetDirFilters() {
+      document.getElementById('skipWindows').checked = true;
+      document.getElementById('skipAppData').checked = true;
+      document.getElementById('skipNodeModules').checked = true;
+      document.getElementById('skipVendor').checked = false;
+      onlyDirsFilter = [];
+      updateOnlyDirBadge();
+      syncScopePreview();
+    }
+    function updateOnlyDirBadge() {
+      const b = document.getElementById('onlyDirBadge');
+      if (onlyDirsFilter.length > 0) {
+        b.style.display = 'inline-block';
+        b.textContent = 'ONLY: ' + onlyDirsFilter.join(', ');
+      } else {
+        b.style.display = 'none';
+        b.textContent = '';
+      }
+    }
+
+    async function getJSON(url) {
+      const headers = {};
+      const tok = document.getElementById('authTokenInput').value.trim();
+      if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      const resp = await fetch(url, { headers });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+      return data;
+    }
+
+    async function openFileBrowser() {
+      fsCheckedSet = new Set(selectedGranularFiles);
+      document.getElementById('fsModal').classList.add('open');
+      let defaultRoot = document.getElementById('localDirPath').value.trim();
+      try {
+        const meta = await getJSON('/api/fs/roots');
+        const bar = document.getElementById('fsRootsBar');
+        bar.innerHTML = '';
+        (meta.roots || []).forEach(rt => {
+          const btn = document.createElement('button');
+          btn.className = 'btn secondary sm';
+          btn.type = 'button';
+          btn.textContent = rt.label;
+          btn.onclick = () => browsePath(rt.path);
+          bar.appendChild(btn);
+        });
+        if (!defaultRoot && meta.roots && meta.roots.length > 0) {
+          defaultRoot = meta.roots[0].path;
+        }
+      } catch (_) {}
+      browsePath(defaultRoot || '');
+    }
+    function closeFileBrowser() {
+      document.getElementById('fsModal').classList.remove('open');
+    }
+    async function browsePath(targetPath) {
+      const status = document.getElementById('fsModalStatus');
+      const list = document.getElementById('fsList');
+      status.textContent = 'Loading directory...';
+      list.innerHTML = '';
+      try {
+        const res = await getJSON('/api/fs/browse?path=' + encodeURIComponent(targetPath || ''));
+        fsCurrentPath = res.path;
+        document.getElementById('fsPathInput').value = res.path;
+        status.textContent = 'Current folder: ' + res.path;
+        if (res.parent) {
+          const up = document.createElement('div');
+          up.className = 'fs-row';
+          up.innerHTML = `<button class="fs-dir-link" type="button">📁 .. (Parent Directory)</button>`;
+          up.querySelector('button').onclick = () => browsePath(res.parent);
+          list.appendChild(up);
+        }
+        (res.items || []).forEach(it => {
+          const row = document.createElement('div');
+          row.className = 'fs-row';
+          if (it.is_dir) {
+            row.innerHTML = `<button class="fs-dir-link" type="button">📁 ${it.name}</button><button class="btn secondary sm" type="button">Select Folder</button>`;
+            const btns = row.querySelectorAll('button');
+            btns[0].onclick = () => browsePath(it.path);
+            btns[1].onclick = () => {
+              document.getElementById('localDirPath').value = it.path;
+              selectedGranularFiles = [];
+              renderSelectedFilesChips();
+              syncScopePreview();
+              closeFileBrowser();
+            };
+          } else {
+            const checked = fsCheckedSet.has(it.path) ? 'checked' : '';
+            row.innerHTML = `<label style="display:flex;align-items:center;gap:0.5rem;margin:0;color:var(--text);font-weight:400;cursor:pointer"><input type="checkbox" ${checked} /> 📄 <code>${it.name}</code></label><span class="hint" style="margin:0">${it.size || 0} B</span>`;
+            row.querySelector('input').onchange = (e) => {
+              if (e.target.checked) fsCheckedSet.add(it.path);
+              else fsCheckedSet.delete(it.path);
+              document.getElementById('fsSelCount').textContent = fsCheckedSet.size + ' granular files checked';
+            };
+          }
+          list.appendChild(row);
+        });
+        document.getElementById('fsSelCount').textContent = fsCheckedSet.size + ' granular files checked';
+      } catch (err) {
+        status.textContent = 'Error: ' + err.message;
+      }
+    }
+    function useCurrentFolderOnly() {
+      if (fsCurrentPath) {
+        document.getElementById('localDirPath').value = fsCurrentPath;
+        selectedGranularFiles = [];
+        renderSelectedFilesChips();
+        syncScopePreview();
+      }
+      closeFileBrowser();
+    }
+    function applySelectedGranularFiles() {
+      if (fsCurrentPath && !document.getElementById('localDirPath').value.trim()) {
+        document.getElementById('localDirPath').value = fsCurrentPath;
+      }
+      selectedGranularFiles = Array.from(fsCheckedSet);
+      renderSelectedFilesChips();
+      syncScopePreview();
+      closeFileBrowser();
+    }
+    function clearSelectedFiles() {
+      selectedGranularFiles = [];
+      fsCheckedSet.clear();
+      renderSelectedFilesChips();
+      syncScopePreview();
+    }
+    function renderSelectedFilesChips() {
+      const wrap = document.getElementById('selectedFilesWrap');
+      const box = document.getElementById('selectedFilesChips');
+      box.innerHTML = '';
+      if (selectedGranularFiles.length === 0) {
+        wrap.style.display = 'none';
+        return;
+      }
+      wrap.style.display = 'block';
+      selectedGranularFiles.forEach(p => {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.innerHTML = `${p} <button type="button" title="Remove">×</button>`;
+        chip.querySelector('button').onclick = () => {
+          selectedGranularFiles = selectedGranularFiles.filter(x => x !== p);
+          renderSelectedFilesChips();
+          syncScopePreview();
+        };
+        box.appendChild(chip);
+      });
+    }
+
+    // Theme management (Dark / Light mode persisted in localStorage)
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      document.getElementById('themeToggle').textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+      try { localStorage.setItem('g1-muster-theme', theme); } catch (_) {}
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      applyTheme(cur === 'dark' ? 'light' : 'dark');
+    }
+    (function initThemeAndAuth() {
+      let saved = 'dark';
+      try { saved = localStorage.getItem('g1-muster-theme') || 'dark'; } catch (_) {}
+      applyTheme(saved);
+      try {
+        const tok = sessionStorage.getItem('g1-muster-token');
+        if (tok) document.getElementById('authTokenInput').value = tok;
+      } catch (_) {}
+      addEndpointRow('', 'tls', '');
+      syncScopePreview();
+      loadQuickDrivePills();
+      renderFixClassPlaceholder();
+    })();
+
+    function onScanModeChange() {
+      const mode = document.getElementById('localScanMode').value;
+      document.getElementById('targetedOptionsWrap').style.display = mode === 'targeted' ? 'block' : 'none';
+      document.getElementById('fullSweepFiltersWrap').style.display = mode === 'full' ? 'block' : 'none';
+      syncScopePreview();
+    }
+
+    async function loadQuickDrivePills() {
+      try {
+        const meta = await getJSON('/api/fs/roots');
+        const box = document.getElementById('quickDrivePills');
+        box.innerHTML = '';
+
+        const isWin = meta.os === 'windows';
+        const certWrap = document.getElementById('certStoreWrap');
+        const certChk = document.getElementById('includeCertStore');
+        if (certWrap) certWrap.style.display = isWin ? 'block' : 'none';
+        if (isWin && certChk && !certChk.dataset.initialized) {
+          certChk.checked = true;
+          certChk.dataset.initialized = '1';
+        }
+
+        const known = meta.known_locations || [];
+        const preview = document.getElementById('knownLocationsPreview');
+        if (preview) {
+          if (known.length > 0) {
+            preview.innerHTML = `Detected <strong>${known.length}</strong> known crypto location(s) on this host: <code>${known.slice(0, 6).join('</code>, <code>')}${known.length > 6 ? '</code>, ...' : '</code>'}`;
+          } else {
+            preview.textContent = 'Jumps directly to known OS, SSH, TLS server, and user key/cert directories (or the selected folder if custom).';
+          }
+        }
+
+        const fastBtn = document.createElement('button');
+        fastBtn.className = 'btn sm';
+        fastBtn.type = 'button';
+        fastBtn.textContent = '⚡ Fast Scan This PC';
+        fastBtn.onclick = () => {
+          document.getElementById('localScanMode').value = 'targeted';
+          onScanModeChange();
+          document.getElementById('localDirPath').value = meta.default_pc_root || (isWin ? 'C:\\' : '/');
+          if (isWin && certChk) certChk.checked = true;
+          selectedGranularFiles = [];
+          renderSelectedFilesChips();
+          syncScopePreview();
+        };
+        box.appendChild(fastBtn);
+
+        (meta.roots || []).forEach(rt => {
+          const btn = document.createElement('button');
+          btn.className = 'btn secondary sm';
+          btn.type = 'button';
+          btn.textContent = 'Scan ' + rt.label;
+          btn.onclick = () => {
+            document.getElementById('localDirPath').value = rt.path;
+            selectedGranularFiles = [];
+            renderSelectedFilesChips();
+            syncScopePreview();
+          };
+          box.appendChild(btn);
+        });
+        syncScopePreview();
+      } catch (_) {}
+    }
+
+    function saveToken() {
+      try { sessionStorage.setItem('g1-muster-token', document.getElementById('authTokenInput').value.trim()); } catch (_) {}
+      loadQuickDrivePills();
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.add('active');
+      if (btn) btn.classList.add('active');
+    }
+
+    function addEndpointRow(addr, proto, sni) {
+      const container = document.getElementById('endpointList');
+      const div = document.createElement('div');
+      div.className = 'ep-row';
+      div.innerHTML = `
+        <input type="text" class="ep-addr" placeholder="host:port (e.g. example.com:443)" value="${addr}" oninput="syncScopePreview()" />
+        <select class="ep-proto" onchange="syncScopePreview()">
+          <option value="tls" ${proto === 'tls' ? 'selected' : ''}>TLS</option>
+          <option value="ssh" ${proto === 'ssh' ? 'selected' : ''}>SSH</option>
+        </select>
+        <input type="text" class="ep-sni" placeholder="SNI (optional)" value="${sni}" oninput="syncScopePreview()" />
+        <button class="btn secondary sm" onclick="this.parentElement.remove(); syncScopePreview();">Remove</button>
+      `;
+      container.appendChild(div);
+    }
+
+    function buildScopeFromForm() {
+      const estate = document.getElementById('estateName').value.trim() || 'my-estate';
+      const neverRaw = document.getElementById('neverDeclared').value.trim();
+      const never = neverRaw ? neverRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const scope = { estate_name: estate, hosts: [], networks: [], clouds: [], never_declared: never };
+
+      const localPath = document.getElementById('localDirPath').value.trim();
+      const localID = document.getElementById('localHostID').value.trim() || 'local-pc-dir';
+      const scanMode = document.getElementById('localScanMode').value || 'targeted';
+      const includeCertStore = document.getElementById('includeCertStore') && document.getElementById('includeCertStore').checked;
+      const extraRaw = (document.getElementById('extraDirsInput') && document.getElementById('extraDirsInput').value.trim()) || '';
+      const extraDirs = extraRaw ? extraRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+      if (localPath) {
+        const hostEntry = { id: localID, local_root: localPath, scan_mode: scanMode };
+        if (includeCertStore) hostEntry.include_cert_store = true;
+        if (scanMode === 'targeted') {
+          if (extraDirs.length > 0) hostEntry.extra_dirs = extraDirs;
+        } else {
+          const skips = [];
+          if (document.getElementById('skipWindows').checked) skips.push('windows');
+          if (document.getElementById('skipAppData').checked) skips.push('appdata');
+          if (document.getElementById('skipNodeModules').checked) skips.push('node_modules');
+          if (document.getElementById('skipVendor').checked) skips.push('vendor');
+          if (skips.length > 0) hostEntry.skip_dirs = skips;
+          if (onlyDirsFilter.length > 0) hostEntry.only_dirs = onlyDirsFilter.slice();
+        }
+        if (selectedGranularFiles.length > 0) {
+          hostEntry.config_paths = [];
+          hostEntry.cert_paths = [];
+          hostEntry.signing_keys = [];
+          selectedGranularFiles.forEach(p => {
+            const low = p.toLowerCase();
+            if (low.endsWith('.pem') || low.endsWith('.crt') || low.endsWith('.cer') || low.endsWith('.der')) {
+              hostEntry.cert_paths.push(p);
+            } else if (low.endsWith('.key') || low.endsWith('id_ed25519') || low.endsWith('id_rsa')) {
+              hostEntry.signing_keys.push(p);
+            } else {
+              hostEntry.config_paths.push(p);
+            }
+          });
+        }
+        scope.hosts.push(hostEntry);
+      }
+      const sshAddr = document.getElementById('sshHostAddr').value.trim();
+      if (sshAddr) {
+        scope.hosts.push({
+          id: 'ssh-host-' + sshAddr.replace(/[^a-zA-Z0-9]/g, '-'),
+          address: sshAddr,
+          ssh_user: document.getElementById('sshUser').value.trim() || 'root'
+        });
+      }
+
+      const provSel = document.getElementById('cloudProvider').value;
+      const provName = provSel === 'other'
+        ? (document.getElementById('otherProviderName').value.trim() || 'other')
+        : provSel;
+      const awsAcct = document.getElementById('awsAccountID').value.trim();
+      const s3Raw = document.getElementById('awsS3Buckets').value.trim();
+      const s3Buckets = s3Raw ? s3Raw.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const customEP = document.getElementById('cloudEndpointURL').value.trim();
+      if (awsAcct || s3Buckets.length > 0) {
+        const cloudEntry = {
+          id: provName + '-' + (awsAcct || 'bucket-scope'),
+          provider: provName,
+          account_id: awsAcct || ('declared-' + provName + '-account'),
+          regions: [document.getElementById('awsRegion').value.trim() || 'us-east-1'],
+          s3_buckets: s3Buckets
+        };
+        if (customEP) cloudEntry.endpoint_url = customEP;
+        scope.clouds.push(cloudEntry);
+      }
+
+      const eps = [];
+      document.querySelectorAll('#endpointList .ep-row').forEach((row, idx) => {
+        const addr = row.querySelector('.ep-addr').value.trim();
+        const proto = row.querySelector('.ep-proto').value;
+        const sni = row.querySelector('.ep-sni').value.trim();
+        if (addr) {
+          eps.push({ id: 'ep-' + (idx + 1), address: addr, protocol: proto, sni });
+        }
+      });
+      if (eps.length > 0) {
+        scope.networks.push({ id: 'declared-endpoints', endpoints: eps });
+      }
+      return scope;
+    }
+
+    function onCloudProviderChange() {
+      const p = document.getElementById('cloudProvider').value;
+      const acctLbl = document.getElementById('cloudAccountLabel');
+      const acctInp = document.getElementById('awsAccountID');
+      const regLbl = document.getElementById('cloudRegionLabel');
+      const regInp = document.getElementById('awsRegion');
+      const bktLbl = document.getElementById('cloudBucketLabel');
+      const bktInp = document.getElementById('awsS3Buckets');
+      const otherWrap = document.getElementById('otherProviderWrap');
+      const epWrap = document.getElementById('cloudEndpointWrap');
+      const awsCreds = document.getElementById('awsCredsDetails');
+      const azureCreds = document.getElementById('azureCredsDetails');
+      const gcpCreds = document.getElementById('gcpCredsDetails');
+      const banner = document.getElementById('cloudPhase2Banner');
+
+      otherWrap.style.display = p === 'other' ? 'block' : 'none';
+      epWrap.style.display = 'block';
+      awsCreds.style.display = p === 'aws' ? 'block' : 'none';
+      azureCreds.style.display = p === 'azure' ? 'block' : 'none';
+      gcpCreds.style.display = p === 'gcp' ? 'block' : 'none';
+
+      if (p === 'aws') {
+        acctLbl.textContent = 'AWS Account ID';
+        acctInp.placeholder = '123456789012';
+        regLbl.textContent = 'AWS Region';
+        if (!regInp.value || regInp.value === 'eastus' || regInp.value === 'us-central1') regInp.value = 'us-east-1';
+        bktLbl.textContent = 'AWS S3 Bucket Name(s) (comma-separated, e.g. my-bucket or s3://my-bucket)';
+        bktInp.placeholder = 'my-estate-archive-bucket';
+        banner.className = 'status-bar';
+        banner.textContent = '';
+      } else if (p === 'azure') {
+        acctLbl.textContent = 'Azure Subscription ID';
+        acctInp.placeholder = '00000000-0000-0000-0000-000000000000';
+        regLbl.textContent = 'Azure Region';
+        regInp.value = 'eastus';
+        bktLbl.textContent = 'Azure Storage Account(s) (comma-separated)';
+        bktInp.placeholder = 'mystorageacct';
+        banner.className = 'status-bar show ok';
+        banner.textContent = 'Azure v2 module active: inspects Key Vaults, Application Gateway TLS policies, and Storage Accounts (read-only by default).';
+      } else if (p === 'gcp') {
+        acctLbl.textContent = 'GCP Project ID';
+        acctInp.placeholder = 'my-gcp-project-id';
+        regLbl.textContent = 'GCP Region';
+        regInp.value = 'us-central1';
+        bktLbl.textContent = 'Google Cloud Storage (GCS) Bucket Name(s) (comma-separated)';
+        bktInp.placeholder = 'gs://my-gcp-bucket';
+        banner.className = 'status-bar show ok';
+        banner.textContent = 'GCP v2 module active: inspects Cloud KMS keys (including PQ_SIGN_ML_DSA_65), Compute SSL Policies, and GCS buckets (read-only by default).';
+      } else {
+        acctLbl.textContent = 'Account / Tenant ID';
+        acctInp.placeholder = 'tenant-or-account-id';
+        regLbl.textContent = 'Region';
+        regInp.value = 'us-east-1';
+        bktLbl.textContent = 'Object Storage Bucket / Resource Name(s) (comma-separated)';
+        bktInp.placeholder = 'my-cloud-bucket';
+        banner.className = 'status-bar show';
+        banner.textContent = 'For other cloud providers, declare live TLS/SSH endpoints in the Network Endpoints section below for immediate probing.';
+      }
+      syncScopePreview();
+    }
+
+    function syncScopePreview() {
+      document.getElementById('scopeInput').value = JSON.stringify(buildScopeFromForm(), null, 2);
+    }
+
+    function loadQuickDemoTarget() {
+      document.getElementById('estateName').value = 'acme-demo-estate';
+      document.getElementById('localHostID').value = 'demo-drives';
+      document.getElementById('localDirPath').value = '/demo-estate';
+      clearSelectedFiles();
+      syncScopePreview();
+    }
+
+    async function runSimulatedPCFastScanDemo() {
+      setStatus('Running simulated Windows PC Fast Scan demo...', '');
+      try {
+        const res = await postJSON('/api/demo/pc-fast-scan', {});
+        lastEnvelope = res.envelope;
+        lastPostureHash = res.posture_sha256;
+        renderReport(res);
+        setStatus('Simulated PC Fast Scan Demo complete (8 sample PC findings, dual-signed SHA-256: ' + res.posture_sha256 + ')', 'ok');
+        switchTab('report', document.querySelectorAll('.tab-btn')[1]);
+      } catch (err) {
+        setStatus('Demo scan error: ' + err.message, 'err');
+      }
+    }
+
+    async function postJSON(url, body) {
+      const headers = { 'Content-Type': 'application/json' };
+      const tok = document.getElementById('authTokenInput').value.trim();
+      if (tok) headers['Authorization'] = 'Bearer ' + tok;
+      const resp = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+      return data;
+    }
+
+    function setStatus(msg, kind) {
+      const el = document.getElementById('scanStatus');
+      el.textContent = msg;
+      el.className = 'status-bar show ' + (kind || '');
+    }
+
+    async function launchPointAndShootScan() {
+      setStatus('Running declared scan...', '');
+      try {
+        const scope = JSON.parse(document.getElementById('scopeInput').value);
+        const payload = {
+          scope,
+          aws_credentials: {
+            access_key: document.getElementById('awsAccessKey').value.trim(),
+            secret_key: document.getElementById('awsSecretKey').value.trim(),
+            session_token: document.getElementById('awsSessionToken').value.trim()
+          },
+          azure_credentials: {
+            access_token: document.getElementById('azureAccessToken').value.trim()
+          },
+          gcp_credentials: {
+            access_token: document.getElementById('gcpAccessToken').value.trim()
+          }
+        };
+        const res = await postJSON('/api/scan', payload);
+        lastEnvelope = res.envelope;
+        lastPostureHash = res.posture_sha256;
+        renderReport(res);
+        setStatus('Scan complete. Dual-signed posture SHA-256: ' + res.posture_sha256, 'ok');
+        switchTab('report', document.querySelectorAll('.tab-btn')[1]);
+      } catch (err) {
+        setStatus('Scan error: ' + err.message, 'err');
+      }
+    }
+
+    function renderReport(res) {
+      const r = res.report;
+      document.getElementById('reportMeta').textContent =
+        `Estate: ${r.estate_name} | Record: ${r.record_id} | SHA-256: ${r.posture_sha256} | Expires: ${r.expires_at}`;
+      document.getElementById('cntPQC').textContent = r.class_counts.pqc;
+      document.getElementById('cntHybrid').textContent = r.class_counts.hybrid;
+      document.getElementById('cntClassical').textContent = r.class_counts.classical_only;
+      document.getElementById('cntUnknown').textContent = r.class_counts.unknown;
+
+      const warnEl = document.getElementById('reportWarning');
+      const unreached = (r.coverage_statement && r.coverage_statement.declared_but_not_reached) || [];
+      const totalItems = r.class_counts.pqc + r.class_counts.hybrid + r.class_counts.classical_only + r.class_counts.unknown;
+      if (unreached.length > 0) {
+        warnEl.className = 'status-bar show err';
+        warnEl.textContent = 'Target(s) declared but NOT reached: ' + unreached.join(', ') +
+          '. Note: Docker runs in an isolated Linux container and can only read mounted paths (such as /demo-estate — use "Browse Files & Folders..."). To scan C:\\ or D:\\ folders directly on Windows, run dist\\muster.exe gui.';
+      } else if (totalItems === 0) {
+        warnEl.className = 'status-bar show';
+        warnEl.textContent = 'Directory reached, but no cryptographic files (.pem, .crt, .der, .key, nginx/apache/haproxy configs, sshd_config) were found inside it. Try "/demo-estate" to see the full 14-item demo.';
+      } else {
+        warnEl.className = 'status-bar';
+        warnEl.textContent = '';
+      }
+
+      const tbody = document.getElementById('exposureTableBody');
+      tbody.innerHTML = '';
+      if (!r.exposure_queue || r.exposure_queue.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="hint">Zero non-PQC items in the exposure queue for this scan.</td></tr>';
+      } else {
+        r.exposure_queue.forEach(item => {
+          const expClass = item.exposure_class === 'harvestable-now' ? 'pill-harvest'
+            : item.exposure_class === 'forge-later' ? 'pill-forge' : 'pill-breaks';
+          const tr = document.createElement('tr');
+          const fixCls = guessFixClass(item);
+          tr.innerHTML = `
+            <td><span class="pill ${expClass}">${item.exposure_class || 'n/a'}</span></td>
+            <td><span class="pill pill-class">${item.class}</span></td>
+            <td><code>${item.scope_id}</code></td>
+            <td><code>${item.target}</code></td>
+            <td>${item.summary}</td>
+            <td><button class="btn secondary sm" type="button">Propose Fix</button></td>
+          `;
+          tr.querySelector('button').onclick = () => jumpToFix(item.scope_id, fixCls, item.target);
+          tbody.appendChild(tr);
+        });
+      }
+
+      document.getElementById('coverageOut').textContent = JSON.stringify({
+        coverage_statement: r.coverage_statement,
+        disagreements: r.disagreements || [],
+        components: r.components
+      }, null, 2);
+      document.getElementById('verifyInput').value = JSON.stringify(res.envelope, null, 2);
+    }
+
+    function showInvestigatePanel(title, text) {
+      const panel = document.getElementById('investigatePanel');
+      document.getElementById('investigateTitle').textContent = title;
+      document.getElementById('investigateOut').textContent = text;
+      panel.style.display = 'block';
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function runInvestigate() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      showInvestigatePanel('Investigating Gaps against External Dual-Signed KB...', 'Running...');
+      try {
+        const res = await postJSON('/api/investigate', lastEnvelope);
+        const count = (res.investigation && res.investigation.items) ? res.investigation.items.length : 0;
+        showInvestigatePanel(`Investigation Verdicts & Vendor-Gap Ledger (${count} gaps evaluated)`, JSON.stringify(res, null, 2));
+      } catch (err) {
+        showInvestigatePanel('Investigation Error', 'Error: ' + err.message);
+      }
+    }
+
+    async function runProject() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      showInvestigatePanel('Computing Paper Projection...', 'Running...');
+      try {
+        const res = await postJSON('/api/project', {
+          envelope: lastEnvelope,
+          selected_fix_classes: ['hybrid-tls', 'ssh-hybrid-kex', 'key-pairing', 'local-ca']
+        });
+        const resolved = (res.payload && res.payload.resolved_finding_ids) ? res.payload.resolved_finding_ids.length : 0;
+        showInvestigatePanel(`Paper Projection (is_projection: true — ${resolved} items projected resolved)`, JSON.stringify(res.payload || res, null, 2));
+      } catch (err) {
+        showInvestigatePanel('Projection Error', 'Error: ' + err.message);
+      }
+    }
+
+    async function downloadCBOM() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      try {
+        const cbom = await postJSON('/api/cbom', lastEnvelope);
+        triggerDownload('muster-cbom-cyclonedx-1.6.json', JSON.stringify(cbom, null, 2));
+      } catch (err) {
+        alert('CBOM export failed: ' + err.message);
+      }
+    }
+
+    function downloadPosture() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      triggerDownload('muster-posture.dsse.json', JSON.stringify(lastEnvelope, null, 2));
+    }
+
+    function triggerDownload(filename, text) {
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function guessFixClass(item) {
+      if (item.category === 'sshd-config' || item.category === 'ssh-endpoint') return 'ssh-hybrid-kex';
+      if (item.category === 'signing-key') return 'key-pairing';
+      if (item.category === 'certificate') return 'local-ca';
+      if (item.scope_type === 'cloud' && item.category !== 'tls-termination') return 'aws-key-cert';
+      return 'hybrid-tls';
+    }
+
+    function jumpToFix(scopeID, fixClass, target) {
+      document.getElementById('fixScopeID').value = scopeID;
+      document.getElementById('fixClass').value = fixClass;
+      document.getElementById('fixTarget').value = target;
+      document.getElementById('fixConfirmCheck').checked = false;
+      switchTab('fix', document.querySelectorAll('.tab-btn')[2]);
+      proposeFix();
+    }
+
+    function escapeHTML(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function plainEnglishForFixClass(cls) {
+      switch (cls) {
+        case 'hybrid-tls':
+          return 'Upgrades this TLS configuration to offer hybrid post-quantum key exchange (X25519MLKEM768) alongside classical TLS 1.3. This protects traffic against "harvest-now, decrypt-later" attacks immediately while staying compatible with existing browsers and clients.';
+        case 'ssh-hybrid-kex':
+          return 'Updates this SSH configuration to prefer post-quantum hybrid key exchange (mlkem768x25519-sha256), protecting SSH sessions against future quantum decryption while keeping classical fallback for older clients.';
+        case 'key-pairing':
+          return 'Creates a companion post-quantum signing key (ML-DSA-65, FIPS 204) right alongside your existing classical key (with a .mldsa65 suffix). Your original key is never overwritten or broken — both keys can co-sign together.';
+        case 'local-ca':
+          return 'Creates an operator-managed post-quantum local Certificate Authority (ML-DSA-65, optionally paired with a classical Ed25519 root) so internal certificates can be issued with quantum-resistant signatures.';
+        case 'aws-key-cert':
+          return 'Prepares a cloud API update to enable a post-quantum key or TLS policy option on this cloud resource using your declared IAM permissions.';
+        default:
+          return 'Prepares a validated post-quantum remediation change for the selected target.';
+      }
+    }
+
+    function renderFixPlainEnglish(res, isApplied) {
+      const card = document.getElementById('fixPlainCard');
+      const title = document.getElementById('fixPlainTitle');
+      const badge = document.getElementById('fixPlainBadge');
+      const body = document.getElementById('fixPlainBody');
+      const diffWrap = document.getElementById('fixDiffWrap');
+      const diffOut = document.getElementById('fixDiffOut');
+
+      const data = isApplied ? (res.payload || res) : res;
+      const fixClass = data.fix_class || document.getElementById('fixClass').value;
+      const target = data.target || document.getElementById('fixTarget').value;
+      const summary = data.summary || '';
+      const diffText = (data.diff || '').trim();
+      const reloadCmd = data.reload_command || '';
+      const perms = data.required_iam_permissions || [];
+      const notes = data.notes || [];
+
+      card.style.display = 'block';
+      if (isApplied) {
+        title.textContent = 'Plain-English Fix Result';
+        badge.textContent = 'Outcome: ' + (data.outcome || 'applied');
+      } else if (data.already_in_place) {
+        title.textContent = 'Plain-English Fix Summary';
+        badge.textContent = 'Already In Place (No Change Needed)';
+      } else {
+        title.textContent = 'Plain-English Fix Summary';
+        badge.textContent = 'Read-Only Preview (Nothing Modified)';
+      }
+
+      let html = '';
+      html += `<p style="margin:0 0 0.5rem"><strong>What this does:</strong> ${escapeHTML(plainEnglishForFixClass(fixClass))}</p>`;
+      html += `<p style="margin:0 0 0.5rem"><strong>Target:</strong> <code>${escapeHTML(target)}</code></p>`;
+      if (summary) {
+        html += `<p style="margin:0 0 0.5rem"><strong>Specific change:</strong> ${escapeHTML(summary)}</p>`;
+      }
+      if (isApplied && res.fix_sha256) {
+        html += `<p style="margin:0 0 0.5rem"><strong>Signed audit record:</strong> Dual-signed (Ed25519 + ML-DSA-65), SHA-256 <code>${escapeHTML(res.fix_sha256)}</code>.</p>`;
+      } else if (!data.already_in_place) {
+        html += `<p style="margin:0 0 0.5rem"><strong>Safety &amp; rollback:</strong> Nothing has been changed yet. When you check the confirmation box and click <em>Confirm &amp; Apply Fix</em>, G1-Muster snapshots the original file first, writes atomically, validates the result, and automatically rolls back if validation fails.</p>`;
+      }
+      if (reloadCmd) {
+        html += `<p style="margin:0 0 0.5rem"><strong>To activate live after applying:</strong> run <code>${escapeHTML(reloadCmd)}</code></p>`;
+      }
+      if (perms.length > 0) {
+        html += `<p style="margin:0 0 0.5rem"><strong>Cloud permissions required:</strong> <code>${perms.map(escapeHTML).join('</code>, <code>')}</code></p>`;
+      }
+      if (notes.length > 0) {
+        html += `<div style="margin-top:0.4rem"><strong>Notes:</strong><ul style="margin:0.25rem 0 0 1.2rem;padding:0">${notes.map(n => `<li>${escapeHTML(n)}</li>`).join('')}</ul></div>`;
+      }
+      body.innerHTML = html;
+
+      if (diffText && diffText !== '(no changes required)') {
+        diffWrap.style.display = 'block';
+        diffOut.textContent = diffText;
+      } else {
+        diffWrap.style.display = 'none';
+        diffOut.textContent = '';
+      }
+      document.getElementById('fixRawDetails').open = false;
+    }
+
+    function renderFixClassPlaceholder() {
+      const cls = document.getElementById('fixClass').value;
+      const target = document.getElementById('fixTarget').value.trim();
+      document.getElementById('fixPlainTitle').textContent = 'Plain-English Fix Summary';
+      document.getElementById('fixPlainBadge').textContent = 'Ready to Propose (Read-Only)';
+      document.getElementById('fixPlainBody').innerHTML =
+        `<p style="margin:0 0 0.5rem"><strong>What this fix class does:</strong> ${escapeHTML(plainEnglishForFixClass(cls))}</p>` +
+        `<p style="margin:0"><strong>Next step:</strong> ${target ? `Click <em>1. Propose Diff (Read-Only)</em> to preview the exact change for <code>${escapeHTML(target)}</code>.` : 'Click <em>Propose Fix</em> on any item in the Exposure Queue (Tab 2), or enter a Target path above and click <em>1. Propose Diff (Read-Only)</em>.'}</p>`;
+      document.getElementById('fixDiffWrap').style.display = 'none';
+    }
+
+    function renderFixErrorPlain(msg) {
+      document.getElementById('fixPlainTitle').textContent = 'Plain-English Fix Summary';
+      document.getElementById('fixPlainBadge').textContent = 'Could Not Propose';
+      document.getElementById('fixPlainBody').innerHTML =
+        `<p style="margin:0;color:var(--err)"><strong>Why this stopped:</strong> ${escapeHTML(msg)}</p>`;
+      document.getElementById('fixDiffWrap').style.display = 'none';
+    }
+
+    async function proposeFix() {
+      const target = document.getElementById('fixTarget').value.trim();
+      if (!target) {
+        renderFixErrorPlain('Select a finding from the Exposure Queue (click "Propose Fix") or enter a target file path / cloud resource ARN first.');
+        document.getElementById('fixOut').textContent = 'No target specified.';
+        return;
+      }
+      try {
+        const req = {
+          PostureHash: lastPostureHash,
+          ScopeID: document.getElementById('fixScopeID').value.trim(),
+          ScopeType: document.getElementById('fixClass').value === 'aws-key-cert' ? 'cloud' : 'host',
+          FixClass: document.getElementById('fixClass').value,
+          Target: target
+        };
+        const res = await postJSON('/api/fix/propose', req);
+        renderFixPlainEnglish(res, false);
+        document.getElementById('fixOut').textContent = JSON.stringify(res, null, 2);
+      } catch (err) {
+        renderFixErrorPlain(err.message);
+        document.getElementById('fixOut').textContent = 'Error: ' + err.message;
+      }
+    }
+
+    async function applyFix() {
+      const target = document.getElementById('fixTarget').value.trim();
+      if (!target) {
+        renderFixErrorPlain('Select a finding from the Exposure Queue (click "Propose Fix") or enter a target file path / cloud resource ARN first.');
+        document.getElementById('fixOut').textContent = 'No target specified.';
+        return;
+      }
+      if (!document.getElementById('fixConfirmCheck').checked) {
+        return alert('Please review the proposed diff and check the confirmation box first.');
+      }
+      try {
+        const req = {
+          PostureHash: lastPostureHash,
+          ScopeID: document.getElementById('fixScopeID').value.trim(),
+          ScopeType: document.getElementById('fixClass').value === 'aws-key-cert' ? 'cloud' : 'host',
+          FixClass: document.getElementById('fixClass').value,
+          Target: target,
+          Confirmation: { confirmed: true, channel: 'gui' }
+        };
+        const res = await postJSON('/api/fix/apply', req);
+        renderFixPlainEnglish(res, true);
+        document.getElementById('fixOut').textContent = JSON.stringify(res, null, 2);
+      } catch (err) {
+        renderFixErrorPlain(err.message);
+        document.getElementById('fixOut').textContent = 'Error: ' + err.message;
+      }
+    }
+
+    async function verifyPosture() {
+      try {
+        const env = JSON.parse(document.getElementById('verifyInput').value);
+        const res = await postJSON('/api/verify', env);
+        document.getElementById('verifyOut').textContent = res.plain || JSON.stringify(res, null, 2);
+      } catch (err) {
+        document.getElementById('verifyOut').textContent = 'Error: ' + err.message;
+      }
+    }
+  </script>
+</body>
+</html>
