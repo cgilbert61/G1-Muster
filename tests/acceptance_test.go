@@ -385,12 +385,17 @@ func TestAcceptance09_DockerFullLoop(t *testing.T) {
 	workDir := t.TempDir()
 	hostDir := filepath.Join(workDir, "host")
 	outDir := filepath.Join(workDir, "out")
-	_ = os.MkdirAll(filepath.Join(hostDir, "etc", "nginx"), 0o755)
-	_ = os.MkdirAll(filepath.Join(hostDir, ".muster-cap"), 0o755)
-	_ = os.MkdirAll(outDir, 0o755)
+	_ = os.MkdirAll(filepath.Join(hostDir, "etc", "nginx"), 0o777)
+	_ = os.MkdirAll(filepath.Join(hostDir, ".muster-cap"), 0o777)
+	_ = os.MkdirAll(outDir, 0o777)
+	// Ensure non-root container UID 65532 can traverse and write mounted temp dirs on Linux CI runners.
+	for _, d := range []string{workDir, hostDir, filepath.Join(hostDir, "etc"), filepath.Join(hostDir, "etc", "nginx"), filepath.Join(hostDir, ".muster-cap"), outDir} {
+		_ = os.Chmod(d, 0o777)
+	}
 
 	_ = os.WriteFile(filepath.Join(hostDir, ".muster-cap", "openssl_kem.txt"), []byte("X25519MLKEM768\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(hostDir, "etc", "nginx", "nginx.conf"), []byte("server {\n    listen 443 ssl;\n    ssl_ecdh_curve X25519:secp256r1;\n}\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(hostDir, "etc", "nginx", "nginx.conf"), []byte("server {\n    listen 443 ssl;\n    ssl_ecdh_curve X25519:secp256r1;\n}\n"), 0o666)
+	_ = os.Chmod(filepath.Join(hostDir, "etc", "nginx", "nginx.conf"), 0o666)
 
 	scopeYAML := `estate_name: docker-e2e-estate
 hosts:
@@ -404,7 +409,7 @@ never_declared:
 	_ = os.WriteFile(filepath.Join(outDir, "scope.yaml"), []byte(scopeYAML), 0o644)
 
 	repoRoot, _ := filepath.Abs("..")
-	buildCmd := exec.Command("docker", "build", "--pull=false", "-t", "g1-muster:e2e", ".")
+	buildCmd := exec.Command("docker", "build", "-t", "g1-muster:e2e", ".")
 	buildCmd.Dir = repoRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("docker build failed: %v\n%s", err, string(out))

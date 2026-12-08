@@ -595,10 +595,14 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	if env, err := posture.LoadEnvelope(*posturePath); err == nil {
 		postureHash, _ = env.PayloadSHA256()
 	}
-	kr, err := crypto.LoadOrCreateKeyFile(*keyPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "load key: %v\n", err)
-		return 1
+	var kr *crypto.KeyRing
+	if *apply {
+		var err error
+		kr, err = crypto.LoadOrCreateKeyFile(*keyPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "load key: %v\n", err)
+			return 1
+		}
 	}
 	eng := fix.NewEngine(kr, defaultCloudProviders())
 	req := fix.Request{
