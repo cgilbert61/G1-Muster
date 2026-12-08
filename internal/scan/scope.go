@@ -45,8 +45,8 @@ func ValidateScope(s model.ScopeDeclaration) error {
 	if strings.TrimSpace(s.EstateName) == "" {
 		return errors.New("scope declaration requires non-empty estate_name")
 	}
-	if len(s.Hosts) == 0 && len(s.Networks) == 0 && len(s.Clouds) == 0 {
-		return errors.New("scope declaration is empty: declare at least one host, network, or cloud account (no undeclared discovery exists)")
+	if len(s.Hosts) == 0 && len(s.Networks) == 0 && len(s.Clouds) == 0 && len(s.Containers) == 0 {
+		return errors.New("scope declaration is empty: declare at least one host, network, cloud account, or Docker container (no undeclared discovery exists)")
 	}
 	for _, h := range s.Hosts {
 		if strings.TrimSpace(h.ID) == "" {
@@ -90,5 +90,34 @@ func ValidateScope(s model.ScopeDeclaration) error {
 			return fmt.Errorf("cloud %q provider %q is unsupported (supported: aws, azure, gcp)", c.ID, c.Provider)
 		}
 	}
+	for _, ctr := range s.Containers {
+		if strings.TrimSpace(ctr.ID) == "" || strings.TrimSpace(ctr.Name) == "" {
+			return errors.New("container scope entry requires id and name")
+		}
+		if !isValidContainerName(ctr.Name) {
+			return fmt.Errorf("container %q has invalid name %q (allowed: alphanumeric, _, ., -)", ctr.ID, ctr.Name)
+		}
+		for _, p := range ctr.Paths {
+			if strings.Contains(p, "..") || !strings.HasPrefix(p, "/") {
+				return fmt.Errorf("container %q path %q must be an absolute Linux path without '..'", ctr.ID, p)
+			}
+		}
+	}
 	return nil
+}
+
+func isValidContainerName(name string) bool {
+	if name == "" || len(name) > 128 {
+		return false
+	}
+	for i, r := range name {
+		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if i == 0 && !isAlphaNum {
+			return false
+		}
+		if !isAlphaNum && r != '_' && r != '.' && r != '-' {
+			return false
+		}
+	}
+	return true
 }

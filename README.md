@@ -80,7 +80,8 @@ G1-Muster/
 │   └── fixtures/            # Deterministic mock estate fixtures for offline testing
 ├── docs/
 │   ├── sdk.md               # Go SDK and CLI quickstart guide
-│   └── assets/              # Institutional logo and live GUI walkthrough screenshots
+│   ├── kb.md                # Manual external dual-signed KB verification & loading guide (zero auto-fetch)
+│   └── assets/              # Institutional logo, social preview card, and live Light-Mode GUI screenshots
 ├── examples/mock-demo/      # Reproducible end-to-end mock estate demonstration
 ├── reports/
 │   ├── fedsecops_report.md  # Empirical Federal DevSecOps verification report

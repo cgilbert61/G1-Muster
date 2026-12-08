@@ -170,6 +170,17 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 		}
 	}
 
+	// 3b. Scan explicitly declared local Docker containers (read-only docker cp of Linux crypto paths)
+	for _, ctr := range scope.Containers {
+		comp := ScanDockerContainer(ctx, ctr)
+		out.Components = append(out.Components, comp)
+		if comp.Reachable {
+			out.Coverage.Scanned = append(out.Coverage.Scanned, "container:"+ctr.Name)
+		} else {
+			out.Coverage.DeclaredButNotReached = append(out.Coverage.DeclaredButNotReached, "container:"+ctr.Name)
+		}
+	}
+
 	// 4. Reconcile two pictures: as-configured vs as-observed
 	for resID, cfg := range configuredByResource {
 		obs, ok := observedByLinked[resID]

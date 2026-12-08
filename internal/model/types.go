@@ -68,21 +68,32 @@ const (
 type ScopeType string
 
 const (
-	ScopeTypeHost    ScopeType = "host"
-	ScopeTypeNetwork ScopeType = "network"
-	ScopeTypeCloud   ScopeType = "cloud"
+	ScopeTypeHost      ScopeType = "host"
+	ScopeTypeNetwork   ScopeType = "network"
+	ScopeTypeCloud     ScopeType = "cloud"
+	ScopeTypeContainer ScopeType = "container"
 )
+
+// ContainerScope declares a single local Docker container to inspect across standard
+// Linux crypto paths (/etc/ssl, /etc/pki, /etc/ssh, /etc/nginx, /var/lib/postgresql)
+// without requiring SSH inside the container.
+type ContainerScope struct {
+	ID    string   `json:"id" yaml:"id"`
+	Name  string   `json:"name" yaml:"name"`
+	Paths []string `json:"paths,omitempty" yaml:"paths,omitempty"`
+}
 
 // ScopeDeclaration explicitly enumerates every asset the operator authorizes Muster to touch.
 // Own estate only: no undeclared discovery or ambient scanning exists.
 type ScopeDeclaration struct {
-	EstateName string          `json:"estate_name" yaml:"estate_name"`
-	DeclaredBy string          `json:"declared_by,omitempty" yaml:"declared_by,omitempty"`
-	DeclaredAt string          `json:"declared_at,omitempty" yaml:"declared_at,omitempty"`
-	Hosts      []HostScope     `json:"hosts,omitempty" yaml:"hosts,omitempty"`
-	Networks   []NetworkScope  `json:"networks,omitempty" yaml:"networks,omitempty"`
-	Clouds     []CloudScope    `json:"clouds,omitempty" yaml:"clouds,omitempty"`
-	Unscoped   []string        `json:"never_declared,omitempty" yaml:"never_declared,omitempty"`
+	EstateName string           `json:"estate_name" yaml:"estate_name"`
+	DeclaredBy string           `json:"declared_by,omitempty" yaml:"declared_by,omitempty"`
+	DeclaredAt string           `json:"declared_at,omitempty" yaml:"declared_at,omitempty"`
+	Hosts      []HostScope      `json:"hosts,omitempty" yaml:"hosts,omitempty"`
+	Networks   []NetworkScope   `json:"networks,omitempty" yaml:"networks,omitempty"`
+	Clouds     []CloudScope     `json:"clouds,omitempty" yaml:"clouds,omitempty"`
+	Containers []ContainerScope `json:"containers,omitempty" yaml:"containers,omitempty"`
+	Unscoped   []string         `json:"never_declared,omitempty" yaml:"never_declared,omitempty"`
 }
 
 // HostScope declares a single Linux host for agentless SSH or local on-host inspection.

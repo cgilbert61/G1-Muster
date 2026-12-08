@@ -27,7 +27,7 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.0.0"
+const Version = "2.0.1"
 
 func defaultCloudProviders() map[string]cloud.Provider {
 	return map[string]cloud.Provider{

@@ -403,6 +403,8 @@
             <input id="sshHostAddr" type="text" placeholder="10.0.1.20:22" style="flex:1" oninput="syncScopePreview()" />
             <input id="sshUser" type="text" placeholder="ssh user" style="width:120px" oninput="syncScopePreview()" />
           </div>
+          <label for="dockerContainersInput">Optional Declared Docker Containers (comma-separated container names)</label>
+          <input id="dockerContainersInput" type="text" placeholder="e.g. g1-pedigree-pgvector, my-nginx" oninput="syncScopePreview()" />
         </div>
 
         <!-- CLOUD PROVIDER (DYNAMIC DROPDOWN: AWS / AZURE / GCP / OTHER) -->
@@ -509,6 +511,7 @@
           <div class="row">
             <button class="btn secondary sm" onclick="runInvestigate()">Investigate Gaps</button>
             <button class="btn secondary sm" onclick="runProject()">Paper Projection</button>
+            <button class="btn secondary sm" onclick="downloadPrintableHTML()">Export Printable Auditor Report (HTML)</button>
             <button class="btn secondary sm" onclick="downloadCBOM()">Download CBOM (CycloneDX 1.6)</button>
             <button class="btn secondary sm" onclick="downloadPosture()">Download Posture DSSE</button>
           </div>
@@ -586,6 +589,17 @@
             <input id="fixConfirmCheck" type="checkbox" /> I reviewed the diff and confirm applying this fix
           </label>
           <button class="btn" onclick="applyFix()">2. Confirm &amp; Apply Fix</button>
+          <button id="rescanDeltaBtn" class="btn secondary" type="button" style="display:none" onclick="rescanAndShowDelta()">3. Re-Scan &amp; View Drift Delta</button>
+        </div>
+
+        <div id="fixApplyBanner" class="status-bar" style="margin-top:0.75rem"></div>
+
+        <div id="fixDeltaCard" class="card" style="display:none;margin-top:0.75rem;background:var(--surface-alt)">
+          <div class="row" style="justify-content:space-between;margin-bottom:0.35rem">
+            <h3 style="margin:0;color:var(--ok)">Posture Drift Delta (Before → After)</h3>
+            <button class="btn secondary sm" type="button" onclick="document.getElementById('fixDeltaCard').style.display='none'">Hide</button>
+          </div>
+          <pre id="fixDeltaOut" style="margin:0"></pre>
         </div>
 
         <div id="fixPlainCard" class="card" style="margin-top:0.85rem;background:var(--surface-alt)">
@@ -1023,6 +1037,13 @@
       if (eps.length > 0) {
         scope.networks.push({ id: 'declared-endpoints', endpoints: eps });
       }
+      const ctrRaw = (document.getElementById('dockerContainersInput') && document.getElementById('dockerContainersInput').value.trim()) || '';
+      if (ctrRaw) {
+        scope.containers = ctrRaw.split(',').map(s => s.trim()).filter(Boolean).map(name => ({
+          id: 'ctr-' + name.replace(/[^a-zA-Z0-9._-]/g, '-'),
+          name: name
+        }));
+      }
       return scope;
     }
 
@@ -1187,18 +1208,26 @@
       if (!r.exposure_queue || r.exposure_queue.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="hint">Zero non-PQC items in the exposure queue for this scan.</td></tr>';
       } else {
-        r.exposure_queue.forEach(item => {
+        const expRank = { 'harvestable-now': 0, 'forge-later': 1, 'breaks-at-q': 2 };
+        const clsRank = { 'classical-only': 0, 'unknown': 1, 'hybrid': 2 };
+        const sortedQueue = r.exposure_queue.slice().sort((a, b) => {
+          const cr = (clsRank[a.class] ?? 3) - (clsRank[b.class] ?? 3);
+          if (cr !== 0) return cr;
+          return (expRank[a.exposure_class] ?? 3) - (expRank[b.exposure_class] ?? 3);
+        });
+        sortedQueue.forEach(item => {
           const expClass = item.exposure_class === 'harvestable-now' ? 'pill-harvest'
             : item.exposure_class === 'forge-later' ? 'pill-forge' : 'pill-breaks';
+          const isHybrid = item.class === 'hybrid';
           const tr = document.createElement('tr');
           const fixCls = guessFixClass(item);
           tr.innerHTML = `
             <td><span class="pill ${expClass}">${item.exposure_class || 'n/a'}</span></td>
-            <td><span class="pill pill-class">${item.class}</span></td>
+            <td><span class="pill pill-class">${item.class}${isHybrid ? ' ✓' : ''}</span></td>
             <td><code>${item.scope_id}</code></td>
             <td><code>${item.target}</code></td>
             <td>${item.summary}</td>
-            <td><button class="btn secondary sm" type="button">Propose Fix</button></td>
+            <td><button class="btn secondary sm" type="button">${isHybrid ? 'Already Hybrid · View' : 'Propose Fix'}</button></td>
           `;
           tr.querySelector('button').onclick = () => jumpToFix(item.scope_id, fixCls, item.target);
           tbody.appendChild(tr);
@@ -1245,6 +1274,27 @@
         showInvestigatePanel(`Paper Projection (is_projection: true — ${resolved} items projected resolved)`, JSON.stringify(res.payload || res, null, 2));
       } catch (err) {
         showInvestigatePanel('Projection Error', 'Error: ' + err.message);
+      }
+    }
+
+    async function downloadPrintableHTML() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        const tok = document.getElementById('authTokenInput').value.trim();
+        if (tok) headers['Authorization'] = 'Bearer ' + tok;
+        const resp = await fetch('/api/report/html', { method: 'POST', headers, body: JSON.stringify(lastEnvelope) });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const htmlText = await resp.text();
+        const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'muster-auditor-report.html';
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        alert('Printable report export failed: ' + err.message);
       }
     }
 
@@ -1441,9 +1491,56 @@
         const res = await postJSON('/api/fix/apply', req);
         renderFixPlainEnglish(res, true);
         document.getElementById('fixOut').textContent = JSON.stringify(res, null, 2);
+        const banner = document.getElementById('fixApplyBanner');
+        const outcome = (res.payload && res.payload.outcome) || 'applied';
+        banner.className = 'status-bar show ok';
+        banner.textContent = `Fix ${outcome} (dual-signed SHA-256: ${res.fix_sha256 || 'n/a'}). Click "3. Re-Scan & View Drift Delta" to verify the updated posture.`;
+        document.getElementById('rescanDeltaBtn').style.display = 'inline-block';
       } catch (err) {
         renderFixErrorPlain(err.message);
         document.getElementById('fixOut').textContent = 'Error: ' + err.message;
+        const banner = document.getElementById('fixApplyBanner');
+        banner.className = 'status-bar show err';
+        banner.textContent = 'Fix failed: ' + err.message;
+      }
+    }
+
+    async function rescanAndShowDelta() {
+      const oldEnv = lastEnvelope;
+      const banner = document.getElementById('fixApplyBanner');
+      banner.className = 'status-bar show';
+      banner.textContent = 'Re-scanning estate and computing before/after drift delta...';
+      try {
+        const scope = JSON.parse(document.getElementById('scopeInput').value);
+        const isDemoPC = document.getElementById('fixScopeID').value.trim().toLowerCase() === 'demo-windows-pc';
+        const newScan = isDemoPC
+          ? await postJSON('/api/demo/pc-fast-scan', {})
+          : await postJSON('/api/scan', {
+              scope,
+              aws_credentials: {
+                access_key: document.getElementById('awsAccessKey').value.trim(),
+                secret_key: document.getElementById('awsSecretKey').value.trim(),
+                session_token: document.getElementById('awsSessionToken').value.trim()
+              },
+              azure_credentials: { access_token: document.getElementById('azureAccessToken').value.trim() },
+              gcp_credentials: { access_token: document.getElementById('gcpAccessToken').value.trim() }
+            });
+        lastEnvelope = newScan.envelope;
+        lastPostureHash = newScan.posture_sha256;
+        renderReport(newScan);
+        if (oldEnv) {
+          const deltaRes = await postJSON('/api/delta', { old_envelope: oldEnv, new_envelope: newScan.envelope });
+          document.getElementById('fixDeltaOut').textContent = deltaRes.plain || JSON.stringify(deltaRes.delta || deltaRes, null, 2);
+          document.getElementById('fixDeltaCard').style.display = 'block';
+          banner.className = 'status-bar show ok';
+          banner.textContent = 'Re-scan complete. Before → After posture drift delta displayed below.';
+        } else {
+          banner.className = 'status-bar show ok';
+          banner.textContent = 'Re-scan complete (new posture SHA-256: ' + newScan.posture_sha256 + ').';
+        }
+      } catch (err) {
+        banner.className = 'status-bar show err';
+        banner.textContent = 'Re-scan / delta error: ' + err.message;
       }
     }
 

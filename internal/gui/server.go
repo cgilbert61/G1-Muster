@@ -436,6 +436,32 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		_, _ = w.Write(cbomBytes)
 	})
 
+	mux.HandleFunc("/api/report/html", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var env crypto.DSSEEnvelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, hash, err := posture.DecodePosture(env)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var ledger *investigate.VendorGapLedger
+		if cfg.LoadedKB != nil {
+			inv := investigate.Investigate(p, hash, cfg.LoadedKB)
+			ledger, _ = investigate.RenderVendorGapLedger(inv)
+		}
+		htmlDoc := render.RenderPrintableHTML(p, hash, ledger)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(htmlDoc))
+	})
+
 	mux.HandleFunc("/api/investigate", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")

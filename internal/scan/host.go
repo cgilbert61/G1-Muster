@@ -149,8 +149,17 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		}
 	}
 
-	// 3. Inspect PEM/DER certificates on the host
+	// 3. Inspect PEM/DER certificates, kubeconfig embedded certs, and PKCS#12 (.p12/.pfx) bundles
 	for _, certPath := range certPaths {
+		ext := strings.ToLower(filepath.Ext(certPath))
+		if isKubeconfigPath(certPath) {
+			res.Findings = append(res.Findings, parseKubeconfigCerts(h.ID, certPath)...)
+			continue
+		}
+		if ext == ".p12" || ext == ".pfx" {
+			res.Findings = append(res.Findings, parsePKCS12Certs(h.ID, certPath)...)
+			continue
+		}
 		raw, err := os.ReadFile(certPath)
 		if err != nil {
 			continue

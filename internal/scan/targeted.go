@@ -322,6 +322,8 @@ func classifyCryptoFile(path string, d os.DirEntry, emit func(kind, path string)
 				emit("key", path)
 			}
 		}
+	case ext == ".p12" || ext == ".pfx" || isKubeconfigPath(path):
+		emit("cert", path)
 	case ext == ".key" || base == "id_ed25519" || base == "id_rsa" || base == "id_ecdsa":
 		if !strings.HasSuffix(base, ".mldsa65") && !strings.HasSuffix(base, ".pub") {
 			emit("key", path)

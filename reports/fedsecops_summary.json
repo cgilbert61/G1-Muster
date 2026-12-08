@@ -1,13 +1,13 @@
 {
   "schema_version": "1.1",
   "project": "G1-Muster",
-  "version": "2.0.0",
-  "generated_at": "2026-12-07T23:33:03Z",
-  "image": "ghcr.io/cgilbert61/g1-muster:latest",
+  "version": "2.0.1",
+  "generated_at": "2026-12-08T02:17:56Z",
+  "image": "ghcr.io/cgilbert61/g1-muster:v2.0.1",
   "executed_checks": [
     {
       "gate": "go_vet",
-      "tool": "go vet ./internal/... ./pkg/... ./cmd/...",
+      "tool": "go vet ./...",
       "status": "PASS",
       "exit_code": 0
     },
@@ -16,9 +16,10 @@
       "tool": "go test -count=1 ./internal/... ./pkg/...",
       "status": "PASS",
       "exit_code": 0,
-      "packages_passed": 9,
+      "packages_passed": 10,
       "packages_failed": 0,
       "packages": [
+        "internal/cloud",
         "internal/cloud/azure",
         "internal/cloud/gcp",
         "internal/crypto",
@@ -37,20 +38,10 @@
       "exit_code": 0
     },
     {
-      "gate": "cli_fast_scan_demo_smoke",
-      "tool": "dist/muster.exe fast-scan --demo",
+      "gate": "windows_binary_build",
+      "tool": "go build -buildvcs=false -o dist/muster.exe ./cmd/muster",
       "status": "PASS",
-      "exit_code": 0,
-      "findings": 8,
-      "signing_profile": "dual:ed25519+ml-dsa-65"
-    },
-    {
-      "gate": "windows_cert_store_scan",
-      "tool": "go test -v ./internal/scan -run TestWindowsCertStoreScan",
-      "status": "PASS",
-      "exit_code": 0,
-      "stores_scanned": 4,
-      "certificates_discovered": 63
+      "exit_code": 0
     }
   ],
   "unexecuted_external_gates": [
@@ -58,13 +49,13 @@
       "gate": "secrets_scanning",
       "tool": "gitleaks",
       "status": "UNVERIFIED",
-      "note": "Not re-executed in this local release-prep pass; run via CI or Docker gitleaks before public tag."
+      "note": "Not re-executed in this local v2.0.1 pass; verify via GitHub Actions / gitleaks."
     },
     {
       "gate": "iac_and_container_scan",
       "tool": "checkov / trivy",
       "status": "UNVERIFIED",
-      "note": "Not re-executed after v2.0.0 multi-arch Dockerfile and release.yml additions; run in CI."
+      "note": "Not re-executed in this local v2.0.1 pass; verify in CI."
     }
   ]
 }
