@@ -141,6 +141,41 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		})
 	})
 
+	allowedRoots := func() []string {
+		var dirs []string
+		seen := map[string]bool{}
+		add := func(p string) {
+			if p == "" || seen[p] {
+				return
+			}
+			if info, err := os.Stat(p); err == nil && info.IsDir() {
+				seen[p] = true
+				dirs = append(dirs, p)
+			}
+		}
+		if runtime.GOOS == "windows" {
+			if home, err := os.UserHomeDir(); err == nil {
+				add(home)
+			}
+			for _, drive := range "CDEFGHIJKLMNOPQRSTUVWXYZ" {
+				add(string(drive) + `:\`)
+			}
+		} else {
+			add("/pc-home")
+			add("/host")
+			add("/demo-estate")
+			if home, err := os.UserHomeDir(); err == nil {
+				add(home)
+			}
+			add(os.TempDir())
+			if wd, err := os.Getwd(); err == nil {
+				add(wd)
+			}
+			add("/")
+		}
+		return dirs
+	}
+
 	// Read-only filesystem browser for the local GUI file/folder selector popup.
 	mux.HandleFunc("/api/fs/browse", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -157,7 +192,11 @@ func NewHandler(cfg Config) (http.Handler, error) {
 				reqPath = "/"
 			}
 		}
-		cleanPath := filepath.Clean(reqPath)
+		cleanPath, pErr := model.EnsureWithinRoots(reqPath, allowedRoots())
+		if pErr != nil {
+			writeErr(w, http.StatusBadRequest, pErr.Error())
+			return
+		}
 		entries, err := os.ReadDir(cleanPath)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("cannot read directory %q: %v", cleanPath, err))
@@ -290,6 +329,70 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			scanEng = scan.NewEngine(provs, cfg.ScanEngine.DialFunc)
 		}
 
+		// Sanitize all user-supplied paths and cloud endpoints at the HTTP boundary
+		roots := allowedRoots()
+		for i := range scope.Hosts {
+			h := &scope.Hosts[i]
+			if h.LocalRoot != "" {
+				safe, sErr := model.EnsureWithinRoots(h.LocalRoot, roots)
+				if sErr != nil {
+					writeErr(w, http.StatusBadRequest, sErr.Error())
+					return
+				}
+				h.LocalRoot = safe
+			}
+			if h.SSHKeyPath != "" {
+				safe, sErr := model.EnsureWithinRoots(h.SSHKeyPath, roots)
+				if sErr != nil {
+					writeErr(w, http.StatusBadRequest, sErr.Error())
+					return
+				}
+				h.SSHKeyPath = safe
+			}
+			for j, p := range h.ConfigPaths {
+				safe, sErr := model.EnsureWithinRoots(p, roots)
+				if sErr != nil {
+					writeErr(w, http.StatusBadRequest, sErr.Error())
+					return
+				}
+				h.ConfigPaths[j] = safe
+			}
+			for j, p := range h.CertPaths {
+				safe, sErr := model.EnsureWithinRoots(p, roots)
+				if sErr != nil {
+					writeErr(w, http.StatusBadRequest, sErr.Error())
+					return
+				}
+				h.CertPaths[j] = safe
+			}
+			for j, p := range h.SigningKeys {
+				safe, sErr := model.EnsureWithinRoots(p, roots)
+				if sErr != nil {
+					writeErr(w, http.StatusBadRequest, sErr.Error())
+					return
+				}
+				h.SigningKeys[j] = safe
+			}
+			for j, p := range h.ExtraDirs {
+				safe, sErr := model.EnsureWithinRoots(p, roots)
+				if sErr != nil {
+					writeErr(w, http.StatusBadRequest, sErr.Error())
+					return
+				}
+				h.ExtraDirs[j] = safe
+			}
+		}
+		for i := range scope.Clouds {
+			if scope.Clouds[i].EndpointURL != "" {
+				safeURL, uErr := cloud.ValidateProviderURL(scope.Clouds[i].Provider, scope.Clouds[i].EndpointURL)
+				if uErr != nil {
+					writeErr(w, http.StatusBadRequest, uErr.Error())
+					return
+				}
+				scope.Clouds[i].EndpointURL = safeURL
+			}
+		}
+
 		out, err := scanEng.Run(r.Context(), scope)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
@@ -405,6 +508,14 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if req.ScopeType != model.ScopeTypeCloud && !strings.EqualFold(strings.TrimSpace(req.ScopeID), "demo-windows-pc") && req.Target != "" {
+			safeTarget, tErr := model.EnsureWithinRoots(req.Target, allowedRoots())
+			if tErr != nil {
+				writeErr(w, http.StatusBadRequest, tErr.Error())
+				return
+			}
+			req.Target = safeTarget
+		}
 		prop, err := cfg.FixEngine.Propose(r.Context(), req)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
@@ -422,6 +533,14 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		if req.ScopeType != model.ScopeTypeCloud && !strings.EqualFold(strings.TrimSpace(req.ScopeID), "demo-windows-pc") && req.Target != "" {
+			safeTarget, tErr := model.EnsureWithinRoots(req.Target, allowedRoots())
+			if tErr != nil {
+				writeErr(w, http.StatusBadRequest, tErr.Error())
+				return
+			}
+			req.Target = safeTarget
 		}
 		if req.Confirmation.Channel == "" {
 			req.Confirmation.Channel = "gui"

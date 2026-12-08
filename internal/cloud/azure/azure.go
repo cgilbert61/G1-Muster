@@ -335,12 +335,16 @@ func (p *Provider) resourceURL(customEndpoint, resourceID, apiVersion string) st
 	return fmt.Sprintf("%s/%s?api-version=%s", base, strings.TrimLeft(resourceID, "/"), apiVersion)
 }
 
-func (p *Provider) doRequest(ctx context.Context, method, url string, body []byte) ([]byte, error) {
+func (p *Provider) doRequest(ctx context.Context, method, rawURL string, body []byte) ([]byte, error) {
+	safeURL, err := cloud.ValidateProviderURL("azure", rawURL)
+	if err != nil {
+		return nil, err
+	}
 	var r io.Reader
 	if body != nil {
 		r = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, r)
+	req, err := http.NewRequestWithContext(ctx, method, safeURL, r)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +361,7 @@ func (p *Provider) doRequest(ctx context.Context, method, url string, body []byt
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("azure ARM %s %s returned HTTP %d: %s", method, url, resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, fmt.Errorf("azure ARM %s %s returned HTTP %d: %s", method, safeURL, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	return data, nil
 }

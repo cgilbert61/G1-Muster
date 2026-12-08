@@ -223,9 +223,13 @@ func (p *Provider) Rollback(_ context.Context, _ model.CloudScope, req cloud.Cha
 }
 
 func (p *Provider) signedJSONRequest(ctx context.Context, service, region, customEndpoint, amzTarget, payload string) ([]byte, error) {
-	endpoint := customEndpoint
-	if endpoint == "" {
-		endpoint = fmt.Sprintf("https://%s.%s.amazonaws.com/", service, region)
+	rawEndpoint := customEndpoint
+	if rawEndpoint == "" {
+		rawEndpoint = fmt.Sprintf("https://%s.%s.amazonaws.com/", service, region)
+	}
+	endpoint, err := cloud.ValidateProviderURL("aws", rawEndpoint)
+	if err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewBufferString(payload))
 	if err != nil {
@@ -273,11 +277,15 @@ func (p *Provider) signedJSONRequest(ctx context.Context, service, region, custo
 }
 
 func (p *Provider) signedS3Get(ctx context.Context, bucket, region, customEndpoint, rawQuery string) ([]byte, error) {
-	endpoint := customEndpoint
-	if endpoint == "" {
-		endpoint = fmt.Sprintf("https://%s.s3.%s.amazonaws.com/?%s", bucket, region, rawQuery)
+	rawEndpoint := customEndpoint
+	if rawEndpoint == "" {
+		rawEndpoint = fmt.Sprintf("https://%s.s3.%s.amazonaws.com/?%s", bucket, region, rawQuery)
 	} else {
-		endpoint = strings.TrimRight(endpoint, "/") + "/" + bucket + "?" + rawQuery
+		rawEndpoint = strings.TrimRight(rawEndpoint, "/") + "/" + bucket + "?" + rawQuery
+	}
+	endpoint, err := cloud.ValidateProviderURL("aws", rawEndpoint)
+	if err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

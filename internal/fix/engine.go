@@ -673,7 +673,11 @@ func (e *Engine) signFix(gateKey string, fixClass model.FixClass, payload model.
 }
 
 func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
+	safePath, err := model.CleanSafePath(path)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(safePath)
 	tmp, err := os.CreateTemp(dir, ".muster-tmp-*")
 	if err != nil {
 		return err
@@ -697,7 +701,7 @@ func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	_ = os.Chmod(tmpName, mode)
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := os.Rename(tmpName, safePath); err != nil {
 		return err
 	}
 	cleanup = false

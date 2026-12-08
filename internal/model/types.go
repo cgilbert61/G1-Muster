@@ -100,9 +100,9 @@ type HostScope struct {
 	ScanMode         string   `json:"scan_mode,omitempty" yaml:"scan_mode,omitempty"`                   // "targeted" (known crypto locations) or "full" (recursive walk; default when unset)
 	IncludeCertStore bool     `json:"include_cert_store,omitempty" yaml:"include_cert_store,omitempty"` // inspect Windows OS certificate stores (CurrentUser\My, LocalMachine\My/Root/CA)
 	ExtraDirs        []string `json:"extra_dirs,omitempty" yaml:"extra_dirs,omitempty"`                 // additional directories to inspect in targeted mode
-	OpenSSLCmd       string   `json:"openssl_cmd,omitempty" yaml:"openssl_cmd,omitempty"`               // override for testing
-	SSHCmd        string   `json:"ssh_cmd,omitempty" yaml:"ssh_cmd,omitempty"`               // override for testing
-	ValidatorCmds map[string]string `json:"validator_cmds,omitempty" yaml:"validator_cmds,omitempty"`
+	OpenSSLCmd       string            `json:"-" yaml:"-"` // internal test override only; never accepted over HTTP/JSON
+	SSHCmd           string            `json:"-" yaml:"-"` // internal test override only; never accepted over HTTP/JSON
+	ValidatorCmds    map[string]string `json:"-" yaml:"-"` // internal test override only; never accepted over HTTP/JSON
 }
 
 // NetworkScope declares a CIDR range or explicit endpoint list to probe.

@@ -312,31 +312,27 @@ func scanSSHHost(ctx context.Context, h model.HostScope, dialFn DialFunc) HostSc
 	return res
 }
 
-func probeLocalOpenSSLCapability(localRoot, customCmd string) bool {
+func probeLocalOpenSSLCapability(localRoot, _ string) bool {
 	// Fixture/probe marker takes precedence when scanning a mounted/simulated host root
-	if data, err := os.ReadFile(filepath.Join(localRoot, ".muster-cap", "openssl_kem.txt")); err == nil {
-		return hasUncommentedMatch(string(data), "X25519MLKEM768", "ML-KEM")
+	if localRoot != "" {
+		if data, err := os.ReadFile(filepath.Join(filepath.Clean(localRoot), ".muster-cap", "openssl_kem.txt")); err == nil {
+			return hasUncommentedMatch(string(data), "X25519MLKEM768", "ML-KEM")
+		}
 	}
-	bin := customCmd
-	if bin == "" {
-		bin = "openssl"
-	}
-	out, err := exec.Command(bin, "list", "-kem-algorithms").CombinedOutput()
+	out, err := exec.Command("openssl", "list", "-kem-algorithms").CombinedOutput()
 	if err != nil {
 		return false
 	}
 	return hasUncommentedMatch(string(out), "X25519MLKEM768", "ML-KEM")
 }
 
-func probeLocalOpenSSHCapability(localRoot, customCmd string) bool {
-	if data, err := os.ReadFile(filepath.Join(localRoot, ".muster-cap", "ssh_kex.txt")); err == nil {
-		return hasUncommentedMatch(string(data), "mlkem768x25519", "sntrup761x25519")
+func probeLocalOpenSSHCapability(localRoot, _ string) bool {
+	if localRoot != "" {
+		if data, err := os.ReadFile(filepath.Join(filepath.Clean(localRoot), ".muster-cap", "ssh_kex.txt")); err == nil {
+			return hasUncommentedMatch(string(data), "mlkem768x25519", "sntrup761x25519")
+		}
 	}
-	bin := customCmd
-	if bin == "" {
-		bin = "ssh"
-	}
-	out, err := exec.Command(bin, "-Q", "kex").CombinedOutput()
+	out, err := exec.Command("ssh", "-Q", "kex").CombinedOutput()
 	if err != nil {
 		return false
 	}
