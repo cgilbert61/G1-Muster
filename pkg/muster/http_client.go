@@ -77,11 +77,20 @@ func (c *HTTPClient) Verify(ctx context.Context, env DSSEEnvelope) (map[string]a
 
 // ExportCBOM exports a CycloneDX 1.6 CBOM JSON document from a signed posture envelope.
 func (c *HTTPClient) ExportCBOM(ctx context.Context, env DSSEEnvelope) ([]byte, error) {
-	bodyBytes, err := json.Marshal(env)
+	return c.postRaw(ctx, "/api/cbom", env)
+}
+
+// ExportSARIF exports a SARIF 2.1.0 JSON report from a signed posture envelope.
+func (c *HTTPClient) ExportSARIF(ctx context.Context, env DSSEEnvelope) ([]byte, error) {
+	return c.postRaw(ctx, "/api/sarif", env)
+}
+
+func (c *HTTPClient) postRaw(ctx context.Context, path string, in any) ([]byte, error) {
+	bodyBytes, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/cbom", bytes.NewReader(bodyBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return nil, err
 	}

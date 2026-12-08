@@ -18,7 +18,14 @@
 ```powershell
 .\dist\muster.exe scan --scope scope.yaml --out posture.dsse.json
 .\dist\muster.exe cbom --in posture.dsse.json --out cbom.json
+.\dist\muster.exe sarif --in posture.dsse.json --out muster.sarif.json
 .\dist\muster.exe verify --in posture.dsse.json --pub muster-pub.json
+```
+
+### Downloadable Release KB Bundle (Manual Download & Verify)
+Every GitHub Release attaches a publisher-signed seed KB (`muster-kb.dsse.json`) and public key bundle (`muster-pub.json`), verified in `SHA256SUMS.txt` (zero auto-fetch):
+```powershell
+.\dist\muster.exe kb verify --kb muster-kb.dsse.json --pub muster-pub.json
 ```
 
 ---
@@ -59,4 +66,5 @@ func main() {
 ```go
 client := muster.NewHTTPClient("http://127.0.0.1:8088", "your-bearer-token")
 demo, err := client.SimulatePCFastScan(context.Background())
+sarifBytes, err := client.ExportSARIF(context.Background(), demo.Envelope)
 ```

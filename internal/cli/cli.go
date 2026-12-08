@@ -27,7 +27,7 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.0.1"
+const Version = "2.0.2"
 
 func defaultCloudProviders() map[string]cloud.Provider {
 	return map[string]cloud.Provider{
@@ -68,6 +68,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runPosture(args[1:], stdout, stderr)
 	case "cbom":
 		return runCBOM(args[1:], stdout, stderr)
+	case "sarif":
+		return runSARIF(args[1:], stdout, stderr)
 	case "delta":
 		return runDelta(args[1:], stdout, stderr)
 	case "verify":
@@ -354,6 +356,41 @@ func runCBOM(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintln(stdout, string(cbomBytes))
+	return 0
+}
+
+func runSARIF(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("sarif", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope")
+	outPath := fs.String("out", "", "optional output SARIF 2.1.0 JSON path")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	env, err := posture.LoadEnvelope(*inPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "load posture: %v\n", err)
+		return 1
+	}
+	p, hash, err := posture.DecodePosture(env)
+	if err != nil {
+		fmt.Fprintf(stderr, "decode posture: %v\n", err)
+		return 1
+	}
+	sarifBytes, err := render.RenderSARIF(p, hash)
+	if err != nil {
+		fmt.Fprintf(stderr, "render sarif: %v\n", err)
+		return 1
+	}
+	if *outPath != "" {
+		if err := os.WriteFile(*outPath, sarifBytes, 0o644); err != nil {
+			fmt.Fprintf(stderr, "write sarif: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "SARIF 2.1.0 report written to %s\n", *outPath)
+		return 0
+	}
+	fmt.Fprintln(stdout, string(sarifBytes))
 	return 0
 }
 
@@ -713,6 +750,7 @@ Commands:
   fast-scan     Fast targeted PC scan of known crypto locations (+ Windows Cert Store, or --demo)
   posture       Render a signed estate posture record (human or JSON)
   cbom          Export a CycloneDX 1.6 CBOM from a posture record
+  sarif         Export a SARIF 2.1.0 report from a posture record
   delta         Compare two posture records by SHA-256 hash
   verify        Verify a posture record in plain language
   investigate   Investigate gaps against a dual-signed remediation knowledge base

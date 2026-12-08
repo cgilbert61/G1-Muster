@@ -175,6 +175,15 @@ func (s *LocalSDK) ExportCBOM(env DSSEEnvelope) ([]byte, error) {
 	return render.RenderCBOM(p, hash)
 }
 
+// ExportSARIF exports a SARIF 2.1.0 JSON report from a signed posture envelope.
+func (s *LocalSDK) ExportSARIF(env DSSEEnvelope) ([]byte, error) {
+	p, hash, err := posture.DecodePosture(env)
+	if err != nil {
+		return nil, err
+	}
+	return render.RenderSARIF(p, hash)
+}
+
 func (s *LocalSDK) buildScanResponse(out *scan.EstateScanOutput, expiry time.Duration) (*ScanResponse, error) {
 	built, err := posture.BuildEstatePosture(s.KeyRing, out, expiry, time.Now().UTC())
 	if err != nil {

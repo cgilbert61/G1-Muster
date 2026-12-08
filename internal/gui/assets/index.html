@@ -513,6 +513,7 @@
             <button class="btn secondary sm" onclick="runProject()">Paper Projection</button>
             <button class="btn secondary sm" onclick="downloadPrintableHTML()">Export Printable Auditor Report (HTML)</button>
             <button class="btn secondary sm" onclick="downloadCBOM()">Download CBOM (CycloneDX 1.6)</button>
+            <button class="btn secondary sm" onclick="downloadSARIF()">Download SARIF 2.1.0</button>
             <button class="btn secondary sm" onclick="downloadPosture()">Download Posture DSSE</button>
           </div>
         </div>
@@ -534,7 +535,21 @@
           <div class="count-box c-unknown"><span>unknown</span><strong id="cntUnknown">0</strong></div>
         </div>
 
-        <h3>Exposure Queue (harvestable-now → forge-later → breaks-at-q)</h3>
+        <div class="row" style="justify-content:space-between;align-items:center;margin-top:0.5rem">
+          <h3 style="margin:0">Exposure Queue (harvestable-now → forge-later → breaks-at-q)</h3>
+          <span id="queueFilterCount" class="hint" style="margin:0">Showing 0 of 0 items</span>
+        </div>
+        <div class="row" style="margin:0.55rem 0 0.45rem;gap:0.45rem;align-items:center">
+          <input id="queueSearchInput" type="text" placeholder="Filter by target, scope, category, or summary..." style="flex:1;min-width:220px" oninput="renderFilteredExposureQueue()" />
+          <div id="queueFilterPills" class="row" style="gap:0.35rem">
+            <button class="btn sm" type="button" data-qfilter="all" onclick="setQueueFilter('all', this)">All</button>
+            <button class="btn secondary sm" type="button" data-qfilter="harvestable-now" onclick="setQueueFilter('harvestable-now', this)">harvestable-now</button>
+            <button class="btn secondary sm" type="button" data-qfilter="forge-later" onclick="setQueueFilter('forge-later', this)">forge-later</button>
+            <button class="btn secondary sm" type="button" data-qfilter="breaks-at-q" onclick="setQueueFilter('breaks-at-q', this)">breaks-at-q</button>
+            <button class="btn secondary sm" type="button" data-qfilter="classical-only" onclick="setQueueFilter('classical-only', this)">classical-only</button>
+            <button class="btn secondary sm" type="button" data-qfilter="hybrid" onclick="setQueueFilter('hybrid', this)">hybrid</button>
+          </div>
+        </div>
         <div style="overflow-x:auto">
           <table>
             <thead>
@@ -1203,36 +1218,14 @@
         warnEl.textContent = '';
       }
 
-      const tbody = document.getElementById('exposureTableBody');
-      tbody.innerHTML = '';
-      if (!r.exposure_queue || r.exposure_queue.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="hint">Zero non-PQC items in the exposure queue for this scan.</td></tr>';
-      } else {
-        const expRank = { 'harvestable-now': 0, 'forge-later': 1, 'breaks-at-q': 2 };
-        const clsRank = { 'classical-only': 0, 'unknown': 1, 'hybrid': 2 };
-        const sortedQueue = r.exposure_queue.slice().sort((a, b) => {
-          const cr = (clsRank[a.class] ?? 3) - (clsRank[b.class] ?? 3);
-          if (cr !== 0) return cr;
-          return (expRank[a.exposure_class] ?? 3) - (expRank[b.exposure_class] ?? 3);
-        });
-        sortedQueue.forEach(item => {
-          const expClass = item.exposure_class === 'harvestable-now' ? 'pill-harvest'
-            : item.exposure_class === 'forge-later' ? 'pill-forge' : 'pill-breaks';
-          const isHybrid = item.class === 'hybrid';
-          const tr = document.createElement('tr');
-          const fixCls = guessFixClass(item);
-          tr.innerHTML = `
-            <td><span class="pill ${expClass}">${item.exposure_class || 'n/a'}</span></td>
-            <td><span class="pill pill-class">${item.class}${isHybrid ? ' ✓' : ''}</span></td>
-            <td><code>${item.scope_id}</code></td>
-            <td><code>${item.target}</code></td>
-            <td>${item.summary}</td>
-            <td><button class="btn secondary sm" type="button">${isHybrid ? 'Already Hybrid · View' : 'Propose Fix'}</button></td>
-          `;
-          tr.querySelector('button').onclick = () => jumpToFix(item.scope_id, fixCls, item.target);
-          tbody.appendChild(tr);
-        });
-      }
+      const expRank = { 'harvestable-now': 0, 'forge-later': 1, 'breaks-at-q': 2 };
+      const clsRank = { 'classical-only': 0, 'unknown': 1, 'hybrid': 2 };
+      lastExposureQueue = (r.exposure_queue || []).slice().sort((a, b) => {
+        const cr = (clsRank[a.class] ?? 3) - (clsRank[b.class] ?? 3);
+        if (cr !== 0) return cr;
+        return (expRank[a.exposure_class] ?? 3) - (expRank[b.exposure_class] ?? 3);
+      });
+      renderFilteredExposureQueue();
 
       document.getElementById('coverageOut').textContent = JSON.stringify({
         coverage_statement: r.coverage_statement,
@@ -1295,6 +1288,82 @@
         URL.revokeObjectURL(url);
       } catch (err) {
         alert('Printable report export failed: ' + err.message);
+      }
+    }
+
+    let lastExposureQueue = [];
+    let activeQueueFilter = 'all';
+
+    function setQueueFilter(filterVal, btn) {
+      activeQueueFilter = filterVal || 'all';
+      document.querySelectorAll('#queueFilterPills button').forEach(b => {
+        if (b.dataset.qfilter === activeQueueFilter) {
+          b.className = 'btn sm';
+        } else {
+          b.className = 'btn secondary sm';
+        }
+      });
+      renderFilteredExposureQueue();
+    }
+
+    function renderFilteredExposureQueue() {
+      const tbody = document.getElementById('exposureTableBody');
+      const countEl = document.getElementById('queueFilterCount');
+      const query = ((document.getElementById('queueSearchInput') && document.getElementById('queueSearchInput').value) || '').trim().toLowerCase();
+      tbody.innerHTML = '';
+
+      const total = lastExposureQueue.length;
+      if (total === 0) {
+        if (countEl) countEl.textContent = 'Showing 0 of 0 items';
+        tbody.innerHTML = '<tr><td colspan="6" class="hint">Zero non-PQC items in the exposure queue for this scan.</td></tr>';
+        return;
+      }
+
+      const filtered = lastExposureQueue.filter(item => {
+        if (activeQueueFilter === 'harvestable-now' || activeQueueFilter === 'forge-later' || activeQueueFilter === 'breaks-at-q') {
+          if (item.exposure_class !== activeQueueFilter) return false;
+        } else if (activeQueueFilter === 'classical-only' || activeQueueFilter === 'hybrid') {
+          if (item.class !== activeQueueFilter) return false;
+        }
+        if (query) {
+          const hay = `${item.target || ''} ${item.scope_id || ''} ${item.category || ''} ${item.summary || ''}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      if (countEl) countEl.textContent = `Showing ${filtered.length} of ${total} items`;
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="hint">No exposure queue items match the current search/filter.</td></tr>';
+        return;
+      }
+
+      filtered.forEach(item => {
+        const expClass = item.exposure_class === 'harvestable-now' ? 'pill-harvest'
+          : item.exposure_class === 'forge-later' ? 'pill-forge' : 'pill-breaks';
+        const isHybrid = item.class === 'hybrid';
+        const tr = document.createElement('tr');
+        const fixCls = guessFixClass(item);
+        tr.innerHTML = `
+          <td><span class="pill ${expClass}">${item.exposure_class || 'n/a'}</span></td>
+          <td><span class="pill pill-class">${item.class}${isHybrid ? ' ✓' : ''}</span></td>
+          <td><code>${item.scope_id}</code></td>
+          <td><code>${item.target}</code></td>
+          <td>${item.summary}</td>
+          <td><button class="btn secondary sm" type="button">${isHybrid ? 'Already Hybrid · View' : 'Propose Fix'}</button></td>
+        `;
+        tr.querySelector('button').onclick = () => jumpToFix(item.scope_id, fixCls, item.target);
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function downloadSARIF() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      try {
+        const sarif = await postJSON('/api/sarif', lastEnvelope);
+        triggerDownload('muster.sarif.json', JSON.stringify(sarif, null, 2));
+      } catch (err) {
+        alert('SARIF export failed: ' + err.message);
       }
     }
 

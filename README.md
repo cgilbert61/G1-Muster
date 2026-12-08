@@ -131,7 +131,7 @@ G1-Muster/
 > Choose **Option A (Native Go Binary)** whenever you want to inspect your **Windows Certificate Store** (`CurrentUser\My`, `LocalMachine\My`, `Root`, `CA`) or local Windows/macOS host directories directly. Choose **Option B (Docker `FROM scratch`)** for sandboxed Linux/CI pipelines or instant zero-install demos.
 
 ### Option A — Native Go Binary (GitHub Releases or `go install`)
-Download the prebuilt static binary for your OS/arch from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) (verify with `SHA256SUMS.txt`), or install directly with Go 1.26+:
+Download the prebuilt static binary for your OS/arch (plus the signed external KB bundle `muster-kb.dsse.json` & `muster-pub.json`, verified via `SHA256SUMS.txt` — manual download only, zero auto-fetch) from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases), or install directly with Go 1.26+:
 
 ```powershell
 # Install via Go
@@ -230,6 +230,8 @@ http://127.0.0.1:<port>
 ├── POST /api/scan             # Run declared-scope scan -> dual-signed posture + report
 ├── POST /api/demo/pc-fast-scan# Run simulated Windows PC Fast Scan demo -> dual-signed posture
 ├── POST /api/cbom             # Export CycloneDX 1.6 CBOM JSON from posture envelope
+├── POST /api/sarif            # Export SARIF 2.1.0 JSON report (harvestable-now=error, forge-later=warning, breaks-at-q=note)
+├── POST /api/report/html      # Export standalone, zero-CDN printable HTML auditor report
 ├── POST /api/investigate      # Evaluate gaps against external dual-signed KB + Vendor-Gap Ledger
 ├── POST /api/project          # Compute dual-signed Paper Projection (is_projection: true)
 ├── POST /api/fix/propose      # Non-destructive diff proposal (never modifies files)

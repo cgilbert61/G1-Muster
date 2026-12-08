@@ -1,9 +1,9 @@
 {
   "schema_version": "1.1",
   "project": "G1-Muster",
-  "version": "2.0.1",
-  "generated_at": "2026-12-08T02:17:56Z",
-  "image": "ghcr.io/cgilbert61/g1-muster:v2.0.1",
+  "version": "2.0.2",
+  "generated_at": "2026-12-08T03:05:39Z",
+  "image": "ghcr.io/cgilbert61/g1-muster:v2.0.2",
   "executed_checks": [
     {
       "gate": "go_vet",
@@ -12,11 +12,11 @@
       "exit_code": 0
     },
     {
-      "gate": "go_unit_and_sdk_tests",
+      "gate": "go_unit_render_and_sdk_tests",
       "tool": "go test -count=1 ./internal/... ./pkg/...",
       "status": "PASS",
       "exit_code": 0,
-      "packages_passed": 10,
+      "packages_passed": 11,
       "packages_failed": 0,
       "packages": [
         "internal/cloud",
@@ -27,6 +27,7 @@
         "internal/fixtures",
         "internal/investigate",
         "internal/posture",
+        "internal/render",
         "internal/scan",
         "pkg/muster"
       ]
@@ -49,13 +50,13 @@
       "gate": "secrets_scanning",
       "tool": "gitleaks",
       "status": "UNVERIFIED",
-      "note": "Not re-executed in this local v2.0.1 pass; verify via GitHub Actions / gitleaks."
+      "note": "Not re-executed in this local v2.0.2 pass; verify via GitHub Actions / gitleaks."
     },
     {
       "gate": "iac_and_container_scan",
       "tool": "checkov / trivy",
       "status": "UNVERIFIED",
-      "note": "Not re-executed in this local v2.0.1 pass; verify in CI."
+      "note": "Not re-executed in this local v2.0.2 pass; verify in CI."
     }
   ]
 }

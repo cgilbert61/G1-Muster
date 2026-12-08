@@ -436,6 +436,31 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		_, _ = w.Write(cbomBytes)
 	})
 
+	mux.HandleFunc("/api/sarif", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var env crypto.DSSEEnvelope
+		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		p, hash, err := posture.DecodePosture(env)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		sarifBytes, err := render.RenderSARIF(p, hash)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/sarif+json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(sarifBytes)
+	})
+
 	mux.HandleFunc("/api/report/html", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")

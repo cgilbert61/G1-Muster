@@ -42,6 +42,14 @@ func TestLocalSDKSimulatePCFastScanVerifyAndCBOM(t *testing.T) {
 	if !strings.Contains(string(cbom), `"CycloneDX"`) {
 		t.Fatalf("expected CycloneDX JSON, got: %s", string(cbom))
 	}
+
+	sarif, err := sdk.ExportSARIF(res.Envelope)
+	if err != nil {
+		t.Fatalf("ExportSARIF: %v", err)
+	}
+	if !strings.Contains(string(sarif), `"2.1.0"`) || !strings.Contains(string(sarif), `"G1-MUSTER/`) {
+		t.Fatalf("expected SARIF 2.1.0 JSON, got: %s", string(sarif))
+	}
 }
 
 func TestHTTPClientAgainstGUIServer(t *testing.T) {
