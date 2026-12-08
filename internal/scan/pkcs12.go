@@ -43,7 +43,16 @@ type pkcs12CertBag struct {
 // Unencrypted/passwordless X.509 certificate bags are parsed into standard certificate findings;
 // password-protected bundles are honestly classified as unknown (never guessed).
 func parsePKCS12Certs(hostID, path string) []model.Finding {
-	raw, err := os.ReadFile(path)
+	safePath, sErr := model.CleanSafePath(path)
+	if sErr != nil {
+		return nil
+	}
+	root, rErr := os.OpenRoot(filepath.Dir(safePath))
+	if rErr != nil {
+		return nil
+	}
+	defer root.Close()
+	raw, err := root.ReadFile(filepath.Base(safePath))
 	if err != nil || len(raw) == 0 {
 		return nil
 	}

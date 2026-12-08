@@ -482,9 +482,8 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			ledger, _ = investigate.RenderVendorGapLedger(inv)
 		}
 		htmlDoc := render.RenderPrintableHTML(p, hash, ledger)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(htmlDoc))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		writeJSON(w, http.StatusOK, map[string]string{"html": htmlDoc})
 	})
 
 	mux.HandleFunc("/api/investigate", func(w http.ResponseWriter, r *http.Request) {

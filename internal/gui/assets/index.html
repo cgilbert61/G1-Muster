@@ -1273,13 +1273,8 @@
     async function downloadPrintableHTML() {
       if (!lastEnvelope) return alert('Run a scan first.');
       try {
-        const headers = { 'Content-Type': 'application/json' };
-        const tok = document.getElementById('authTokenInput').value.trim();
-        if (tok) headers['Authorization'] = 'Bearer ' + tok;
-        const resp = await fetch('/api/report/html', { method: 'POST', headers, body: JSON.stringify(lastEnvelope) });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        const htmlText = await resp.text();
-        const blob = new Blob([htmlText], { type: 'text/html;charset=utf-8' });
+        const res = await postJSON('/api/report/html', lastEnvelope);
+        const blob = new Blob([res.html || ''], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

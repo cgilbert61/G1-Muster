@@ -40,7 +40,16 @@ func isKubeconfigPath(path string) bool {
 // parseKubeconfigCerts extracts embedded base64 X.509 certificates from a YAML kubeconfig
 // (certificate-authority-data and client-certificate-data) in read-only mode.
 func parseKubeconfigCerts(hostID, path string) []model.Finding {
-	raw, err := os.ReadFile(path)
+	safePath, sErr := model.CleanSafePath(path)
+	if sErr != nil {
+		return nil
+	}
+	root, rErr := os.OpenRoot(filepath.Dir(safePath))
+	if rErr != nil {
+		return nil
+	}
+	defer root.Close()
+	raw, err := root.ReadFile(filepath.Base(safePath))
 	if err != nil {
 		return nil
 	}
