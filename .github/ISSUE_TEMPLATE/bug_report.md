@@ -1,9 +1,10 @@
 ---
 name: Bug Report
 about: Report a reproducible defect in G1 Muster CLI, GUI, Scanner, Fixer, or Go SDK
-title: '[BUG] '
+title: "[BUG] "
 labels: bug
 assignees: ''
+
 ---
 
 ## Summary

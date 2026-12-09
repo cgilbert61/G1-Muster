@@ -1,9 +1,11 @@
 ---
 name: Feature Request
-about: Propose a new scanner target, cloud provider capability, fix class, or SDK enhancement
-title: '[FEATURE] '
+about: Propose a new scanner target, cloud provider capability, fix class, or SDK
+  enhancement
+title: "[FEATURE] "
 labels: enhancement
 assignees: ''
+
 ---
 
 ## Problem Statement
