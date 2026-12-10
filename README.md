@@ -19,25 +19,25 @@
 
 G1 Muster is an open-source Go platform that an operator runs directly from their own seat to inventory classical and post-quantum cryptography across declared hosts, Windows Certificate Stores, network endpoints, and multi-cloud accounts (AWS, Azure, GCP) — emitting expiring, **dual-signed (`Ed25519 + ML-DSA-65`, FIPS 204)** DSSE posture records, CycloneDX 1.6 CBOMs, vendor-gap ledgers, and rollback-protected remediation fixes.
 
-1. **Declared-Scope Scanner, Fast Targeted PC Scan & Windows Certificate Store:** Inspects Linux/Windows hosts (agentless SSH or local filesystem), jumps directly to known OS/user crypto directories (`scan_mode: targeted`) in ~1–3 seconds, queries native Windows CryptoAPI stores (`CurrentUser\My`, `LocalMachine\My`, `Root`, `CA`), probes live TLS 1.3 (`X25519MLKEM768`) and SSH (`mlkem768x25519-sha256`) endpoints, and inventories AWS, Azure, and GCP control-plane APIs read-only.
-2. **Dual-Signed Estate Posture & CycloneDX 1.6 CBOM:** Rolls up per-scope signed component records by SHA-256 hash into an expiring, dual-signed (`Ed25519 + ML-DSA-65`) DSSE posture envelope with an embedded signed `CoverageStatement` (no readiness scores, grades, or percentages — exact item counts per class and ordered exposure queue only).
-3. **External KB Investigator & Vendor-Gap Ledger:** Evaluates every non-PQC gap against an external, publisher dual-signed knowledge base (`fixable-here`, `fixable-by-upgrade`, `providers-move`, `no-known-path`) and generates a dated, evidence-backed Vendor-Gap Ledger for items blocked on public CAs or cloud providers.
-4. **Propose-by-Default Fix Engine with Plain-English Summary & Rollback:** Supports five fix classes (`hybrid-tls`, `ssh-hybrid-kex`, `key-pairing`, `local-ca`, `aws-key-cert`) with a Plain-English Fix Summary card, pre-change snapshots, atomic writes, pre/post validation with automatic rollback, no silent service restarts, paper projections, and dual-signed `FixRecord` envelopes.
-5. **First-Class Plain-Language Verify Mode:** Independently verifies dual signatures (`Ed25519 + ML-DSA-65`), expiry/currency, and signed coverage boundaries in plain language from either the CLI, embedded Web GUI, or public Go SDK (`pkg/muster`).
+1. **Declared-Scope Scanner, Fast Targeted PC Scan, OS Cert Stores & Containers:** Inspects local and remote Linux/Windows hosts (agentless SSH for both Linux configs/certs/keys and Windows Server `Cert:\` stores + `sshd_config`), jumps directly to known OS/user crypto directories (`scan_mode: targeted`) in ~1–3 seconds, queries native **Windows CryptoAPI stores** and **macOS Keychains**, parses embedded **kubeconfig** (`~/.kube/config`) certificates and **PKCS#12 (`.p12`/`.pfx`)** bundles, inspects explicitly declared **Docker containers** (`containers[]`), probes live TLS 1.3 (`X25519MLKEM768`) and SSH (`mlkem768x25519-sha256`) endpoints, and inventories AWS, Azure, and GCP control-plane APIs read-only.
+2. **Dual-Signed Estate Posture, Fleet Rollup, CBOM & SARIF 2.1.0:** Rolls up per-scope signed component records (or distributed per-host postures via **`muster rollup`**) by SHA-256 hash into an expiring, dual-signed (`Ed25519 + ML-DSA-65`) DSSE posture envelope with an embedded signed `CoverageStatement`, CycloneDX 1.6 CBOM export, **SARIF 2.1.0** export (`muster sarif`), and standalone **Printable HTML Auditor Report** (exact item counts per class and ordered exposure queue only — never readiness scores or grades).
+3. **External KB Investigator & Vendor-Gap Ledger:** Evaluates every non-PQC gap against an external, publisher dual-signed NIST FIPS 203/204/205 knowledge base ([docs/kb.md](docs/kb.md)) — automatically separating operator-actionable items from **Waiting on Vendor (`providers-move`)** items like OS public root stores, Git CA bundles, and public CAs into a dated, evidence-backed Vendor-Gap Ledger.
+4. **Propose-by-Default Fix Engine with Plain-English Summary, Local ML-DSA CA & Rollback:** Supports five fix classes (`hybrid-tls`, `ssh-hybrid-kex`, `key-pairing`, `local-ca` with passphrase-encrypted key + dual ML-DSA-65/Ed25519 root, and `aws-key-cert`) with a Plain-English Fix Summary card, pre-change snapshots, atomic writes, pre/post validation with automatic rollback, one-click **Re-Scan & Drift Delta**, and a one-click **▶ Full Demo Loop (Scan → Fix All → Re-Scan)**.
+5. **First-Class Plain-Language Verify Mode & Public Go SDK:** Independently verifies dual signatures (`Ed25519 + ML-DSA-65`), expiry/currency, and signed coverage boundaries in plain language from the CLI, embedded Web GUI, or public Go SDK (`github.com/cgilbert61/G1-Muster/pkg/muster`).
 
 ---
 
 ## Visual Demonstration & Console Walkthrough
 
-### 1. Configure & Scan (Fast Targeted PC Scan + Simulated PC Fast Scan Demo)
-> Select **Fast Targeted Scan (1–3s)** to jump directly to known OS/user crypto locations and Windows Certificate Stores, switch to **Full Drive / Directory Sweep** for shadow-key hunting, or click **⚡ Simulate PC Fast Scan (Demo)** to run a safe, dual-signed end-to-end demo anywhere (including Docker).
+### 1. Configure & Scan (Fast Targeted PC Scan, Simulated Demo & Full Demo Loop)
+> Select **Fast Targeted Scan (1–3s)** to jump directly to known OS/user crypto locations, kubeconfigs, PKCS#12 bundles, and Windows Certificate Stores, declare optional **Docker Containers**, click **⚡ Simulate PC Fast Scan (Demo)**, or click **▶ Full Demo Loop (Scan → Fix All → Re-Scan)** to run the entire scan → remediate → re-scan → drift delta workflow in one click (zero real files touched).
 
 <p align="center">
   <img src="docs/assets/gui_configure_scan.png" alt="G1 Muster Configure and Scan Tab" width="920" />
 </p>
 
-### 2. Report & Exposure Queue (Exact Counts + Signed Coverage Statement)
-> Every scan produces exact counts per class (`pqc`, `hybrid`, `classical-only`, `unknown`), an ordered Exposure Queue (`harvestable-now` → `forge-later` → `breaks-at-q`), one-click CycloneDX 1.6 CBOM export, KB Investigation, Paper Projection, and an embedded Signed Coverage Statement.
+### 2. Report & Exposure Queue (Search/Filter Pills, Waiting on Vendor Triage & Exports)
+> Every scan produces exact counts per class (`pqc`, `hybrid`, `classical-only`, `unknown`), an actionable-first Exposure Queue with live search & filter pills (`All`, `harvestable-now`, `forge-later`, `breaks-at-q`, `classical-only`, `hybrid`), automatic **Waiting on Vendor** triage for OS root stores and public CA bundles, and one-click exports for **Printable HTML Auditor Report**, **CycloneDX 1.6 CBOM**, **SARIF 2.1.0**, and **Posture DSSE**.
 
 <p align="center">
   <img src="docs/assets/gui_report_exposure.png" alt="G1 Muster Report and Exposure Queue Tab" width="920" />
@@ -134,14 +134,14 @@ G1-Muster/
 Download the prebuilt static binary for your OS/arch (plus the signed external KB bundle `muster-kb.dsse.json` & `muster-pub.json`, verified via `SHA256SUMS.txt` — manual download only, zero auto-fetch) from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases), or install directly with Go 1.26+:
 
 #### Windows Native GUI (Download & Run in 30 Seconds — Full Windows Certificate Store Support)
-1. Download **`muster_v2.0.2_windows_amd64.exe`**, **`muster-kb.dsse.json`**, and **`muster-pub.json`** from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) into a folder (e.g., `C:\g1-muster`).
+1. Download **`muster_v2.0.4_windows_amd64.exe`**, **`muster-kb.dsse.json`**, and **`muster-pub.json`** from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) into a folder (e.g., `C:\g1-muster`).
 2. Open PowerShell in that folder and run:
    ```powershell
    # Verify the external dual-signed KB (optional, recommended)
-   .\muster_v2.0.2_windows_amd64.exe kb verify --kb muster-kb.dsse.json --pub muster-pub.json
+   .\muster_v2.0.4_windows_amd64.exe kb verify --kb muster-kb.dsse.json --pub muster-pub.json
 
    # Launch the native Windows Web GUI (localhost-only, no bearer token required)
-   .\muster_v2.0.2_windows_amd64.exe gui `
+   .\muster_v2.0.4_windows_amd64.exe gui `
      --listen 127.0.0.1:8089 `
      --key muster-keys.json `
      --kb muster-kb.dsse.json `
@@ -162,6 +162,13 @@ CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o
 
 # 1-command Simulated PC Fast Scan Demo (safe anywhere, zero files touched)
 .\dist\muster.exe fast-scan --demo --key muster-keys.json --out demo-pc.dsse.json
+
+# Export SARIF 2.1.0 & CycloneDX 1.6 CBOM from any signed posture
+.\dist\muster.exe sarif --in pc-posture.dsse.json --out muster.sarif.json
+.\dist\muster.exe cbom --in pc-posture.dsse.json --out muster-cbom.json
+
+# Roll up multiple signed per-host postures into one fleet posture (zero central host creds)
+.\dist\muster.exe rollup --estate prod-fleet --dir .\host-postures --pub muster-pub.json --key muster-keys.json --out fleet-posture.dsse.json
 
 # Launch local Web GUI from a source build (no bearer token required on 127.0.0.1)
 .\dist\muster.exe gui --listen 127.0.0.1:8089 --key muster-keys.json --kb muster-kb.dsse.json --kb-pub muster-pub.json
@@ -259,6 +266,7 @@ http://127.0.0.1:<port>
 ├── GET  /api/fs/browse?path=  # Read-only directory & file browser for scope selection
 ├── POST /api/scan             # Run declared-scope scan -> dual-signed posture + report
 ├── POST /api/demo/pc-fast-scan# Run simulated Windows PC Fast Scan demo -> dual-signed posture
+├── POST /api/demo/full-loop   # Run end-to-end demo: Scan -> Apply 5 actionable fixes -> Re-Scan & Drift Delta
 ├── POST /api/cbom             # Export CycloneDX 1.6 CBOM JSON from posture envelope
 ├── POST /api/sarif            # Export SARIF 2.1.0 JSON report (harvestable-now=error, forge-later=warning, breaks-at-q=note)
 ├── POST /api/report/html      # Export standalone, zero-CDN printable HTML auditor report
