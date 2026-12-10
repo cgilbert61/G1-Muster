@@ -201,6 +201,19 @@ fmt.Println(res.Human)
 
 ---
 
+## Multi-OS Fleet & Server Estate Scanning (Windows + Linux)
+
+G1 Muster supports scanning mixed **Windows, Linux, macOS, container, and cloud** estates without installing a persistent daemon or agent. Choose the model that matches your security posture:
+
+| Deployment Model | Target OS / Assets | How Local Certs & Configs Are Reached | Best Fit |
+|---|---|---|---|
+| **1. Central Live Probing & Cloud APIs** | Any Linux/Windows server port + AWS, Azure, GCP | Probes live TLS 1.3 (`X25519MLKEM768`) / SSH (`mlkem768x25519-sha256`) handshakes and leaf cert chains over the network + read-only cloud control-plane APIs — **zero OS credentials needed**. | Immediate estate-wide baseline from any operator seat (Windows, Linux, or Docker). |
+| **2. Agentless Remote SSH** | Remote Linux hosts (and Windows Server 2019/2022/2025 with OpenSSH) | Connects over SSH using the operator's declared `ssh_user` + `ssh_key_path` (`hosts[].address`) to probe OpenSSL/OpenSSH capability and inspect `/etc/ssh/sshd_config` and host configs. | Centrally managed Linux/SSH server fleets. |
+| **3. Distributed Single-Binary Run (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI** to inspect native **Windows CryptoAPI stores** (`CurrentUser\My`, `LocalMachine\My/Root/CA`), **macOS Keychains**, kubeconfigs, PKCS#12 bundles, and known Linux paths — emitting dual-signed per-host DSSE posture records without any central server holding fleet-wide Admin/SSH keys. | High-security, Federal/DoD, and air-gapped estates. |
+| **4. Declared Local Docker Containers** | Local Linux containers (`containers[]`) | Uses read-only `docker cp` across standard Linux crypto paths (`/etc/ssl`, `/etc/pki`, `/etc/ssh`, `/etc/nginx`, `/var/lib/postgresql`) with no SSH daemon needed inside the container. | Containerized microservices and database/proxy stacks. |
+
+---
+
 ## One-Click Automated Installers (`install.bat` & `install.sh`)
 
 Both installers pull (or locally build) `ghcr.io/cgilbert61/g1-muster:latest`, generate your dual-signed Ed25519 + ML-DSA-65 keys and seed KB if missing, start `g1-muster-gui` bound to `127.0.0.1:8088` with a freshly generated Bearer token, and poll `/api/health` until ready:
