@@ -598,6 +598,25 @@
         </div>
         <label for="fixTarget">Target File Path or Cloud Resource ARN</label>
         <input id="fixTarget" type="text" placeholder="/host/etc/nginx/nginx.conf" />
+
+        <div id="localCAOptions" style="display:none;margin-top:0.65rem;padding:0.75rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt)">
+          <div style="font-size:0.82rem;font-weight:700;color:var(--accent);margin-bottom:0.35rem">Local ML-DSA-65 CA Options (required to apply <code>local-ca</code>)</div>
+          <div class="grid-2">
+            <div>
+              <label for="fixCAPassphrase" style="margin-top:0">CA Key Encryption Passphrase (encrypts <code>ca-key.enc.json</code> at rest)</label>
+              <input id="fixCAPassphrase" type="password" placeholder="Enter strong passphrase for local CA key" />
+            </div>
+            <div>
+              <label for="fixCACertDays" style="margin-top:0">Internal Certificate Validity (Days)</label>
+              <input id="fixCACertDays" type="text" value="90" />
+            </div>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:0.4rem;margin:0.5rem 0 0;color:var(--text);font-weight:500;cursor:pointer">
+            <input id="fixCADualRoot" type="checkbox" checked />
+            Issue Dual Root (ML-DSA-65 FIPS 204 + Ed25519 classical transition root)
+          </label>
+        </div>
+
         <div class="row" style="margin-top:0.75rem">
           <button class="btn secondary" onclick="proposeFix()">1. Propose Diff (Read-Only)</button>
           <label style="display:inline-flex;align-items:center;gap:0.4rem;margin:0;color:var(--text)">
@@ -1400,6 +1419,8 @@
       document.getElementById('fixClass').value = fixClass;
       document.getElementById('fixTarget').value = target;
       document.getElementById('fixConfirmCheck').checked = false;
+      const caBox = document.getElementById('localCAOptions');
+      if (caBox) caBox.style.display = fixClass === 'local-ca' ? 'block' : 'none';
       switchTab('fix', document.querySelectorAll('.tab-btn')[2]);
       proposeFix();
     }
@@ -1493,6 +1514,8 @@
     function renderFixClassPlaceholder() {
       const cls = document.getElementById('fixClass').value;
       const target = document.getElementById('fixTarget').value.trim();
+      const caBox = document.getElementById('localCAOptions');
+      if (caBox) caBox.style.display = cls === 'local-ca' ? 'block' : 'none';
       document.getElementById('fixPlainTitle').textContent = 'Plain-English Fix Summary';
       document.getElementById('fixPlainBadge').textContent = 'Ready to Propose (Read-Only)';
       document.getElementById('fixPlainBody').innerHTML =
@@ -1517,12 +1540,15 @@
         return;
       }
       try {
+        const cls = document.getElementById('fixClass').value;
         const req = {
           PostureHash: lastPostureHash,
           ScopeID: document.getElementById('fixScopeID').value.trim(),
-          ScopeType: document.getElementById('fixClass').value === 'aws-key-cert' ? 'cloud' : 'host',
-          FixClass: document.getElementById('fixClass').value,
-          Target: target
+          ScopeType: cls === 'aws-key-cert' ? 'cloud' : 'host',
+          FixClass: cls,
+          Target: target,
+          CADualRoot: document.getElementById('fixCADualRoot') ? document.getElementById('fixCADualRoot').checked : true,
+          CertValidityDay: parseInt((document.getElementById('fixCACertDays') && document.getElementById('fixCACertDays').value) || '90', 10) || 90
         };
         const res = await postJSON('/api/fix/propose', req);
         renderFixPlainEnglish(res, false);
@@ -1543,13 +1569,23 @@
       if (!document.getElementById('fixConfirmCheck').checked) {
         return alert('Please review the proposed diff and check the confirmation box first.');
       }
+      const cls = document.getElementById('fixClass').value;
+      const caPass = (document.getElementById('fixCAPassphrase') && document.getElementById('fixCAPassphrase').value) || '';
+      if (cls === 'local-ca' && !caPass && document.getElementById('fixScopeID').value.trim().toLowerCase() !== 'demo-windows-pc') {
+        document.getElementById('localCAOptions').style.display = 'block';
+        document.getElementById('fixCAPassphrase').focus();
+        return alert('Enter a CA Key Encryption Passphrase in the Local ML-DSA-65 CA Options box to encrypt ca-key.enc.json at rest.');
+      }
       try {
         const req = {
           PostureHash: lastPostureHash,
           ScopeID: document.getElementById('fixScopeID').value.trim(),
-          ScopeType: document.getElementById('fixClass').value === 'aws-key-cert' ? 'cloud' : 'host',
-          FixClass: document.getElementById('fixClass').value,
+          ScopeType: cls === 'aws-key-cert' ? 'cloud' : 'host',
+          FixClass: cls,
           Target: target,
+          CAPassphrase: caPass,
+          CADualRoot: document.getElementById('fixCADualRoot') ? document.getElementById('fixCADualRoot').checked : true,
+          CertValidityDay: parseInt((document.getElementById('fixCACertDays') && document.getElementById('fixCACertDays').value) || '90', 10) || 90,
           Confirmation: { confirmed: true, channel: 'gui' }
         };
         const res = await postJSON('/api/fix/apply', req);

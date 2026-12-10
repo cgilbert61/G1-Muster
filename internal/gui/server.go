@@ -559,12 +559,20 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			return
 		}
 		if req.ScopeType != model.ScopeTypeCloud && !strings.EqualFold(strings.TrimSpace(req.ScopeID), "demo-windows-pc") && req.Target != "" {
-			safeTarget, tErr := model.EnsureWithinRoots(req.Target, allowedRoots())
-			if tErr != nil {
-				writeErr(w, http.StatusBadRequest, tErr.Error())
-				return
+			lowT := strings.ToLower(strings.TrimSpace(req.Target))
+			isVirtualStore := strings.HasPrefix(lowT, "certstore://") || strings.HasPrefix(lowT, "keychain://") || strings.HasPrefix(lowT, "container://")
+			if !(req.FixClass == model.FixClassLocalCA && isVirtualStore) {
+				checkTarget := req.Target
+				if idx := strings.Index(checkTarget, "#"); idx >= 0 {
+					checkTarget = checkTarget[:idx]
+				}
+				safeTarget, tErr := model.EnsureWithinRoots(checkTarget, allowedRoots())
+				if tErr != nil {
+					writeErr(w, http.StatusBadRequest, tErr.Error())
+					return
+				}
+				req.Target = safeTarget
 			}
-			req.Target = safeTarget
 		}
 		prop, err := cfg.FixEngine.Propose(r.Context(), req)
 		if err != nil {
@@ -585,12 +593,20 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			return
 		}
 		if req.ScopeType != model.ScopeTypeCloud && !strings.EqualFold(strings.TrimSpace(req.ScopeID), "demo-windows-pc") && req.Target != "" {
-			safeTarget, tErr := model.EnsureWithinRoots(req.Target, allowedRoots())
-			if tErr != nil {
-				writeErr(w, http.StatusBadRequest, tErr.Error())
-				return
+			lowT := strings.ToLower(strings.TrimSpace(req.Target))
+			isVirtualStore := strings.HasPrefix(lowT, "certstore://") || strings.HasPrefix(lowT, "keychain://") || strings.HasPrefix(lowT, "container://")
+			if !(req.FixClass == model.FixClassLocalCA && isVirtualStore) {
+				checkTarget := req.Target
+				if idx := strings.Index(checkTarget, "#"); idx >= 0 {
+					checkTarget = checkTarget[:idx]
+				}
+				safeTarget, tErr := model.EnsureWithinRoots(checkTarget, allowedRoots())
+				if tErr != nil {
+					writeErr(w, http.StatusBadRequest, tErr.Error())
+					return
+				}
+				req.Target = safeTarget
 			}
-			req.Target = safeTarget
 		}
 		if req.Confirmation.Channel == "" {
 			req.Confirmation.Channel = "gui"

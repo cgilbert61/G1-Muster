@@ -416,15 +416,40 @@ func (e *Engine) applyKeyPairing(gateKey string, req Request, prop *Proposal, no
 	return e.signFix(gateKey, req.FixClass, payload)
 }
 
+func resolveLocalCADir(target string) string {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return "local-ca"
+	}
+	// Virtual OS store or container URIs cannot be written directly; emit operator CA under ~/.g1-muster/local-ca
+	low := strings.ToLower(t)
+	if strings.HasPrefix(low, "certstore://") || strings.HasPrefix(low, "keychain://") || strings.HasPrefix(low, "container://") {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			return filepath.Join(home, ".g1-muster", "local-ca")
+		}
+		return "local-ca"
+	}
+	// Strip kubeconfig fragment suffixes (e.g. C:\Users\chuck\.kube\config#cluster-ca:docker-desktop)
+	if idx := strings.Index(t, "#"); idx >= 0 {
+		t = t[:idx]
+	}
+	// If target points to an existing file (e.g. .pem, .crt, kubeconfig), place CA in a sibling muster-local-ca dir
+	if info, err := os.Stat(t); err == nil && !info.IsDir() {
+		return filepath.Join(filepath.Dir(t), "muster-local-ca")
+	}
+	ext := strings.ToLower(filepath.Ext(t))
+	if ext == ".pem" || ext == ".crt" || ext == ".cer" || ext == ".der" || ext == ".p12" || ext == ".pfx" {
+		return filepath.Join(filepath.Dir(t), "muster-local-ca")
+	}
+	return t
+}
+
 func (e *Engine) proposeLocalCA(req Request) (*Proposal, error) {
 	days := req.CertValidityDay
 	if days <= 0 {
 		days = 90
 	}
-	outDir := req.Target
-	if outDir == "" {
-		outDir = "local-ca"
-	}
+	outDir := resolveLocalCADir(req.Target)
 	_, err := os.Stat(filepath.Join(outDir, "root-mldsa65.pem"))
 	already := err == nil
 	return &Proposal{
@@ -453,7 +478,7 @@ func (e *Engine) applyLocalCA(gateKey string, req Request, prop *Proposal, now t
 	if days <= 0 {
 		days = 90
 	}
-	outDir := req.Target
+	outDir := resolveLocalCADir(req.Target)
 	if err := os.MkdirAll(outDir, 0o700); err != nil {
 		return nil, err
 	}
