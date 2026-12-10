@@ -42,7 +42,7 @@ func BuildReportDocument(p model.PosturePayload, postureHash string) ReportDocum
 			breaks = append(breaks, f)
 		}
 	}
-	queue := make([]model.Finding, 0, len(harvestable)+len(forge)+len(breaks))
+	queue := make([]model.Finding, 0)
 	queue = append(queue, harvestable...)
 	queue = append(queue, forge...)
 	queue = append(queue, breaks...)
