@@ -1,9 +1,9 @@
 {
   "schema_version": "1.1",
   "project": "G1-Muster",
-  "version": "2.0.2",
-  "generated_at": "2026-12-08T03:05:39Z",
-  "image": "ghcr.io/cgilbert61/g1-muster:v2.0.2",
+  "version": "2.0.4",
+  "generated_at": "2026-12-10T17:35:00Z",
+  "image": "ghcr.io/cgilbert61/g1-muster:v2.0.4",
   "executed_checks": [
     {
       "gate": "go_vet",
@@ -50,13 +50,13 @@
       "gate": "secrets_scanning",
       "tool": "gitleaks",
       "status": "UNVERIFIED",
-      "note": "Not re-executed in this local v2.0.2 pass; verify via GitHub Actions / gitleaks."
+      "note": "Not re-executed in this local v2.0.4 pass; verify via GitHub Actions / gitleaks."
     },
     {
       "gate": "iac_and_container_scan",
       "tool": "checkov / trivy",
       "status": "UNVERIFIED",
-      "note": "Not re-executed in this local v2.0.2 pass; verify in CI."
+      "note": "Not re-executed in this local v2.0.4 pass; verify in CI."
     }
   ]
 }

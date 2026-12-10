@@ -17,9 +17,19 @@
 ### Standard Declared-Scope CLI
 ```powershell
 .\dist\muster.exe scan --scope scope.yaml --out posture.dsse.json
-.\dist\muster.exe cbom --in posture.dsse.json --out cbom.json
-.\dist\muster.exe sarif --in posture.dsse.json --out muster.sarif.json
+.\dist\muster.exe cbom --in posture.dsse.json --out cbom.json --redact
+.\dist\muster.exe sarif --in posture.dsse.json --out muster.sarif.json --redact
 .\dist\muster.exe verify --in posture.dsse.json --pub muster-pub.json
+```
+
+### CI/CD Policy Gate (`muster gate`) & At-Rest Encryption
+```powershell
+# Enforce exact count limits & baseline regression checks (exit 0 = pass, exit 3 = breach)
+.\dist\muster.exe gate --in posture.dsse.json --max-harvestable 0 --max-classical 10 --baseline prev-posture.dsse.json --fail-on-regression
+
+# Encrypt sensitive posture/CBOM/SARIF outputs at rest (scrypt + AES-256-GCM) and decrypt when needed
+.\dist\muster.exe fast-scan --out pc-posture.enc.json --encrypt-passphrase "vault-pass"
+.\dist\muster.exe decrypt --in pc-posture.enc.json --passphrase "vault-pass" --out pc-posture.dsse.json
 ```
 
 ### Downloadable Release KB Bundle (Manual Download & Verify)

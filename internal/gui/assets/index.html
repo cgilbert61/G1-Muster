@@ -482,6 +482,30 @@
         <div id="endpointList" style="margin-top:0.5rem"></div>
       </div>
 
+      <!-- FLEET ROLLUP (COMBINE SIGNED HOST POSTURES) -->
+      <div class="card">
+        <h2>Fleet Rollup (Combine Signed Host Postures)</h2>
+        <p class="hint">Drop multiple per-host dual-signed <code>*.dsse.json</code> posture files (collected via Ansible, Intune, SCCM, or CI) to roll them into one unified fleet posture record with zero central host credentials.</p>
+        <div id="rollupDropZone" style="border:2px dashed var(--border);border-radius:8px;padding:1rem;text-align:center;background:var(--surface-alt);cursor:pointer" onclick="document.getElementById('rollupFileInput').click()" ondragover="event.preventDefault(); this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor='var(--border)'" ondrop="handleRollupDrop(event)">
+          <input id="rollupFileInput" type="file" multiple accept=".json" style="display:none" onchange="handleRollupFileInput(this.files)" />
+          <div style="font-weight:600;font-size:0.88rem">Drop <code>*.dsse.json</code> host posture files here or click to browse</div>
+          <div id="rollupFileList" class="hint" style="margin:0.35rem 0 0">0 posture files queued</div>
+        </div>
+        <div class="row" style="margin-top:0.65rem;justify-content:space-between">
+          <div class="row">
+            <input id="rollupEstateName" type="text" value="prod-fleet-rollup" placeholder="Fleet estate name" style="width:210px" />
+            <label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0;color:var(--text);font-weight:500;cursor:pointer">
+              <input id="rollupVerifyCheck" type="checkbox" checked /> Verify Dual Signatures
+            </label>
+          </div>
+          <div class="row">
+            <button class="btn secondary sm" type="button" onclick="clearRollupFiles()">Clear</button>
+            <button class="btn sm" type="button" onclick="runGUIFleetRollup()">Roll Up Fleet Posture</button>
+          </div>
+        </div>
+        <div id="rollupStatus" class="status-bar" style="margin-top:0.6rem"></div>
+      </div>
+
       <!-- LAUNCH BAR + JSON PREVIEW -->
       <div class="card">
         <div class="row" style="justify-content:space-between">
@@ -512,6 +536,9 @@
           <div class="row">
             <button class="btn secondary sm" onclick="runInvestigate()">Investigate Gaps</button>
             <button class="btn secondary sm" onclick="runProject()">Paper Projection</button>
+            <label style="display:inline-flex;align-items:center;gap:0.3rem;margin:0;color:var(--text);font-size:0.78rem;font-weight:500;cursor:pointer" title="Deterministically hash internal hostnames, IPs, and file paths in the exported HTML report">
+              <input id="redactReportCheck" type="checkbox" /> Redact Internal Paths/Hostnames
+            </label>
             <button class="btn secondary sm" onclick="downloadPrintableHTML()">Export Printable Auditor Report (HTML)</button>
             <button class="btn secondary sm" onclick="downloadCBOM()">Download CBOM (CycloneDX 1.6)</button>
             <button class="btn secondary sm" onclick="downloadSARIF()">Download SARIF 2.1.0</button>
@@ -558,6 +585,8 @@
             <button class="btn secondary sm" type="button" data-qfilter="breaks-at-q" onclick="setQueueFilter('breaks-at-q', this)">breaks-at-q</button>
             <button class="btn secondary sm" type="button" data-qfilter="classical-only" onclick="setQueueFilter('classical-only', this)">classical-only</button>
             <button class="btn secondary sm" type="button" data-qfilter="hybrid" onclick="setQueueFilter('hybrid', this)">hybrid</button>
+            <button class="btn secondary sm" type="button" data-qfilter="exp-30" onclick="setQueueFilter('exp-30', this)">Expiring &lt;30d</button>
+            <button class="btn secondary sm" type="button" data-qfilter="exp-90" onclick="setQueueFilter('exp-90', this)">Expiring &lt;90d</button>
           </div>
         </div>
         <div style="overflow-x:auto">
@@ -1344,16 +1373,80 @@
     async function downloadPrintableHTML() {
       if (!lastEnvelope) return alert('Run a scan first.');
       try {
-        const res = await postJSON('/api/report/html', lastEnvelope);
+        const redact = !!(document.getElementById('redactReportCheck') && document.getElementById('redactReportCheck').checked);
+        const res = await postJSON('/api/report/html', { envelope: lastEnvelope, redact });
         const blob = new Blob([res.html || ''], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'muster-auditor-report.html';
+        a.download = redact ? 'muster-auditor-report-redacted.html' : 'muster-auditor-report.html';
         a.click();
         URL.revokeObjectURL(url);
       } catch (err) {
         alert('Printable report export failed: ' + err.message);
+      }
+    }
+
+    let queuedRollupFiles = [];
+    function handleRollupDrop(ev) {
+      ev.preventDefault();
+      document.getElementById('rollupDropZone').style.borderColor = 'var(--border)';
+      if (ev.dataTransfer && ev.dataTransfer.files) {
+        handleRollupFileInput(ev.dataTransfer.files);
+      }
+    }
+    function handleRollupFileInput(fileList) {
+      Array.from(fileList || []).forEach(f => {
+        if (!queuedRollupFiles.some(x => x.name === f.name && x.size === f.size)) {
+          queuedRollupFiles.push(f);
+        }
+      });
+      renderRollupFileList();
+    }
+    function clearRollupFiles() {
+      queuedRollupFiles = [];
+      document.getElementById('rollupFileInput').value = '';
+      renderRollupFileList();
+      const st = document.getElementById('rollupStatus');
+      st.className = 'status-bar';
+      st.textContent = '';
+    }
+    function renderRollupFileList() {
+      const el = document.getElementById('rollupFileList');
+      if (queuedRollupFiles.length === 0) {
+        el.textContent = '0 posture files queued';
+      } else {
+        el.innerHTML = `<strong>${queuedRollupFiles.length}</strong> posture file(s) queued: ` + queuedRollupFiles.map(f => `<code>${escapeHTML(f.name)}</code>`).join(', ');
+      }
+    }
+    async function runGUIFleetRollup() {
+      const st = document.getElementById('rollupStatus');
+      if (queuedRollupFiles.length === 0) {
+        st.className = 'status-bar show err';
+        st.textContent = 'Select or drop at least one *.dsse.json host posture file first.';
+        return;
+      }
+      st.className = 'status-bar show';
+      st.textContent = `Reading and rolling up ${queuedRollupFiles.length} signed host posture file(s)...`;
+      try {
+        const envelopes = [];
+        for (const f of queuedRollupFiles) {
+          const text = await f.text();
+          envelopes.push(JSON.parse(text));
+        }
+        const estate = document.getElementById('rollupEstateName').value.trim() || 'prod-fleet-rollup';
+        const verify = document.getElementById('rollupVerifyCheck').checked;
+        const res = await postJSON('/api/rollup', { estate_name: estate, envelopes, verify });
+        lastEnvelope = res.envelope;
+        lastPostureHash = res.posture_sha256;
+        setQueueFilter('all');
+        renderReport(res);
+        st.className = 'status-bar show ok';
+        st.textContent = `Fleet Rollup complete (${envelopes.length} hosts merged, dual-signed SHA-256: ${res.posture_sha256}).`;
+        switchTab('report', document.querySelectorAll('.tab-btn')[1]);
+      } catch (err) {
+        st.className = 'status-bar show err';
+        st.textContent = 'Fleet Rollup failed: ' + err.message;
       }
     }
 
@@ -1385,11 +1478,26 @@
         return;
       }
 
+      const nowMs = Date.now();
+      const daysUntilExpiry = (item) => {
+        const exp = item && item.evidence && item.evidence.expires_at;
+        if (!exp) return null;
+        const ts = Date.parse(exp);
+        if (isNaN(ts)) return null;
+        return Math.floor((ts - nowMs) / 86400000);
+      };
+
       const filtered = lastExposureQueue.filter(item => {
         if (activeQueueFilter === 'harvestable-now' || activeQueueFilter === 'forge-later' || activeQueueFilter === 'breaks-at-q') {
           if (item.exposure_class !== activeQueueFilter) return false;
         } else if (activeQueueFilter === 'classical-only' || activeQueueFilter === 'hybrid') {
           if (item.class !== activeQueueFilter) return false;
+        } else if (activeQueueFilter === 'exp-30') {
+          const d = daysUntilExpiry(item);
+          if (d === null || d > 30) return false;
+        } else if (activeQueueFilter === 'exp-90') {
+          const d = daysUntilExpiry(item);
+          if (d === null || d > 90) return false;
         }
         if (query) {
           const hay = `${item.target || ''} ${item.scope_id || ''} ${item.category || ''} ${item.summary || ''}`.toLowerCase();
@@ -1409,6 +1517,15 @@
           : item.exposure_class === 'forge-later' ? 'pill-forge' : 'pill-breaks';
         const isHybrid = item.class === 'hybrid';
         const isVendorBlocked = !!(item.evidence && item.evidence.public_ca);
+        const expDays = daysUntilExpiry(item);
+        let expBadge = '';
+        if (expDays !== null && expDays < 0) {
+          expBadge = ` <span class="pill pill-harvest">EXPIRED</span>`;
+        } else if (expDays !== null && expDays <= 30) {
+          expBadge = ` <span class="pill pill-harvest">expires in ${expDays}d</span>`;
+        } else if (expDays !== null && expDays <= 90) {
+          expBadge = ` <span class="pill pill-forge">expires in ${expDays}d</span>`;
+        }
         const tr = document.createElement('tr');
         const fixCls = guessFixClass(item);
         const actionHTML = isVendorBlocked
@@ -1419,7 +1536,7 @@
           <td><span class="pill pill-class">${item.class}${isHybrid ? ' ✓' : ''}${isVendorBlocked ? ' · vendor' : ''}</span></td>
           <td><code>${item.scope_id}</code></td>
           <td><code>${item.target}</code></td>
-          <td>${item.summary}</td>
+          <td>${item.summary}${expBadge}</td>
           <td>${actionHTML}</td>
         `;
         tr.querySelector('button').onclick = () => {

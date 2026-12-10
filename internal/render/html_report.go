@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"time"
 
 	"github.com/cgilbert61/G1-Muster/internal/investigate"
 	"github.com/cgilbert61/G1-Muster/internal/model"
@@ -91,6 +92,7 @@ func RenderPrintableHTML(p model.PosturePayload, postureHash string, ledger *inv
 	if len(doc.ExposureQueue) == 0 {
 		b.WriteString(`      <tr><td colspan="5">Zero non-PQC items in the exposure queue for this scan.</td></tr>` + "\n")
 	} else {
+		nowUTC := time.Now().UTC()
 		for _, f := range doc.ExposureQueue {
 			pillCls := "p-breaks"
 			if f.ExposureClass == model.ExposureHarvestableNow {
@@ -98,8 +100,21 @@ func RenderPrintableHTML(p model.PosturePayload, postureHash string, ledger *inv
 			} else if f.ExposureClass == model.ExposureForgeLater {
 				pillCls = "p-forge"
 			}
-			fmt.Fprintf(&b, `      <tr><td><span class="pill %s">%s</span></td><td><span class="pill p-cls">%s</span></td><td><code>%s</code></td><td><code>%s</code></td><td>%s</td></tr>`+"\n",
-				pillCls, e(string(f.ExposureClass)), e(string(f.Class)), e(f.ScopeID), e(f.Target), e(f.Summary))
+			expBadge := ""
+			if f.Evidence.ExpiresAt != "" {
+				if expT, err := time.Parse(time.RFC3339, f.Evidence.ExpiresAt); err == nil {
+					days := int(expT.Sub(nowUTC).Hours() / 24)
+					if days < 0 {
+						expBadge = ` <span class="pill p-harvest">EXPIRED</span>`
+					} else if days <= 30 {
+						expBadge = fmt.Sprintf(` <span class="pill p-harvest">expires in %dd</span>`, days)
+					} else if days <= 90 {
+						expBadge = fmt.Sprintf(` <span class="pill p-forge">expires in %dd</span>`, days)
+					}
+				}
+			}
+			fmt.Fprintf(&b, `      <tr><td><span class="pill %s">%s</span></td><td><span class="pill p-cls">%s</span></td><td><code>%s</code></td><td><code>%s</code></td><td>%s%s</td></tr>`+"\n",
+				pillCls, e(string(f.ExposureClass)), e(string(f.Class)), e(f.ScopeID), e(f.Target), e(f.Summary), expBadge)
 		}
 	}
 	b.WriteString("    </tbody>\n  </table>\n")

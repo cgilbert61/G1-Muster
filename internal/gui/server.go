@@ -563,10 +563,27 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
-		var env crypto.DSSEEnvelope
-		if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
+		var rawReq map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&rawReq); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		var env crypto.DSSEEnvelope
+		redact := false
+		if envRaw, wrapped := rawReq["envelope"]; wrapped {
+			if err := json.Unmarshal(envRaw, &env); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if redRaw, ok := rawReq["redact"]; ok {
+				_ = json.Unmarshal(redRaw, &redact)
+			}
+		} else {
+			reEnc, _ := json.Marshal(rawReq)
+			if err := json.Unmarshal(reEnc, &env); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 		p, hash, err := posture.DecodePosture(env)
 		if err != nil {
@@ -577,6 +594,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		if cfg.LoadedKB != nil {
 			inv := investigate.Investigate(p, hash, cfg.LoadedKB)
 			ledger, _ = investigate.RenderVendorGapLedger(inv)
+		}
+		if redact {
+			p = render.RedactPosture(p)
 		}
 		htmlDoc := render.RenderPrintableHTML(p, hash, ledger)
 		w.Header().Set("X-Content-Type-Options", "nosniff")

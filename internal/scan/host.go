@@ -160,6 +160,10 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 			res.Findings = append(res.Findings, parsePKCS12Certs(h.ID, certPath)...)
 			continue
 		}
+		if isJKSPath(certPath) {
+			res.Findings = append(res.Findings, parseJKSCerts(h.ID, certPath)...)
+			continue
+		}
 		raw, err := model.ReadFileConfined(certPath)
 		if err != nil {
 			continue

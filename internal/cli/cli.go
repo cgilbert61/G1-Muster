@@ -27,7 +27,33 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.0.3"
+const Version = "2.0.4"
+
+func writeOutputFile(path string, data []byte, encryptPassphrase string) error {
+	out := data
+	if encryptPassphrase != "" {
+		var err error
+		out, err = crypto.EncryptAtRest(data, encryptPassphrase)
+		if err != nil {
+			return fmt.Errorf("encrypt output: %w", err)
+		}
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	return os.WriteFile(path, out, 0o600)
+}
+
+func saveEnvelopeMaybeEncrypted(path string, env crypto.DSSEEnvelope, encryptPassphrase string) error {
+	if encryptPassphrase == "" {
+		return posture.SaveEnvelope(path, env)
+	}
+	raw, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeOutputFile(path, raw, encryptPassphrase)
+}
 
 func defaultCloudProviders() map[string]cloud.Provider {
 	return map[string]cloud.Provider{
@@ -72,6 +98,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runCBOM(args[1:], stdout, stderr)
 	case "sarif":
 		return runSARIF(args[1:], stdout, stderr)
+	case "gate":
+		return runGate(args[1:], stdout, stderr)
+	case "decrypt":
+		return runDecrypt(args[1:], stdout, stderr)
 	case "delta":
 		return runDelta(args[1:], stdout, stderr)
 	case "verify":
@@ -179,6 +209,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	scopePath := fs.String("scope", "", "path to YAML/JSON ScopeDeclaration (required)")
 	keyPath := fs.String("key", "muster-keys.json", "operator dual signing key file")
 	outPath := fs.String("out", "posture.dsse.json", "output path for estate posture record")
+	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	compDir := fs.String("components-dir", "", "optional directory to write per-scope component records")
 	expiryDays := fs.Int("expiry-days", 30, "posture validity period in days")
 	format := fs.String("format", "human", "output format: human or json")
@@ -210,7 +241,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "build posture: %v\n", err)
 		return 1
 	}
-	if err := posture.SaveEnvelope(*outPath, built.PostureEnvelope); err != nil {
+	if err := saveEnvelopeMaybeEncrypted(*outPath, built.PostureEnvelope, *encPass); err != nil {
 		fmt.Fprintf(stderr, "save posture: %v\n", err)
 		return 1
 	}
@@ -237,6 +268,7 @@ func runRollup(args []string, stdout, stderr io.Writer) int {
 	pubPath := fs.String("pub", "", "optional public key bundle to verify every input posture before rollup")
 	keyPath := fs.String("key", "muster-keys.json", "operator dual signing key file for the rolled-up posture")
 	outPath := fs.String("out", "fleet-posture.dsse.json", "output path for rolled-up fleet posture record")
+	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	expiryDays := fs.Int("expiry-days", 30, "posture validity period in days")
 	format := fs.String("format", "human", "output format: human or json")
 	if err := fs.Parse(args); err != nil {
@@ -297,7 +329,7 @@ func runRollup(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *outPath != "" {
-		if err := posture.SaveEnvelope(*outPath, built.PostureEnvelope); err != nil {
+		if err := saveEnvelopeMaybeEncrypted(*outPath, built.PostureEnvelope, *encPass); err != nil {
 			fmt.Fprintf(stderr, "save rolled-up posture: %v\n", err)
 			return 1
 		}
@@ -321,6 +353,7 @@ func runFastScan(args []string, stdout, stderr io.Writer) int {
 	demoMode := fs.Bool("demo", false, "run the simulated Windows PC Fast Scan demo (no real host files touched)")
 	keyPath := fs.String("key", "muster-keys.json", "operator dual signing key file")
 	outPath := fs.String("out", "pc-posture.dsse.json", "output path for dual-signed estate posture record")
+	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	expiryDays := fs.Int("expiry-days", 30, "posture validity period in days")
 	format := fs.String("format", "human", "output format: human or json")
 	if err := fs.Parse(args); err != nil {
@@ -368,7 +401,7 @@ func runFastScan(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *outPath != "" {
-		if err := posture.SaveEnvelope(*outPath, built.PostureEnvelope); err != nil {
+		if err := saveEnvelopeMaybeEncrypted(*outPath, built.PostureEnvelope, *encPass); err != nil {
 			fmt.Fprintf(stderr, "save posture: %v\n", err)
 			return 1
 		}
@@ -387,6 +420,7 @@ func runPosture(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope")
 	format := fs.String("format", "human", "human or json")
+	redact := fs.Bool("redact", false, "deterministically redact hostnames, IPs, account IDs, and internal file paths")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -399,6 +433,9 @@ func runPosture(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "decode posture: %v\n", err)
 		return 1
+	}
+	if *redact {
+		p = render.RedactPosture(p)
 	}
 	if *format == "json" {
 		b, _ := render.RenderJSON(p, hash)
@@ -414,6 +451,8 @@ func runCBOM(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope")
 	outPath := fs.String("out", "", "optional output file path")
+	redact := fs.Bool("redact", false, "deterministically redact hostnames, IPs, account IDs, and internal file paths")
+	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -427,13 +466,16 @@ func runCBOM(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "decode posture: %v\n", err)
 		return 1
 	}
+	if *redact {
+		p = render.RedactPosture(p)
+	}
 	cbomBytes, err := render.RenderCBOM(p, hash)
 	if err != nil {
 		fmt.Fprintf(stderr, "render cbom: %v\n", err)
 		return 1
 	}
 	if *outPath != "" {
-		if err := os.WriteFile(*outPath, cbomBytes, 0o644); err != nil {
+		if err := writeOutputFile(*outPath, cbomBytes, *encPass); err != nil {
 			fmt.Fprintf(stderr, "write cbom: %v\n", err)
 			return 1
 		}
@@ -449,6 +491,8 @@ func runSARIF(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope")
 	outPath := fs.String("out", "", "optional output SARIF 2.1.0 JSON path")
+	redact := fs.Bool("redact", false, "deterministically redact hostnames, IPs, account IDs, and internal file paths")
+	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -462,13 +506,16 @@ func runSARIF(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "decode posture: %v\n", err)
 		return 1
 	}
+	if *redact {
+		p = render.RedactPosture(p)
+	}
 	sarifBytes, err := render.RenderSARIF(p, hash)
 	if err != nil {
 		fmt.Fprintf(stderr, "render sarif: %v\n", err)
 		return 1
 	}
 	if *outPath != "" {
-		if err := os.WriteFile(*outPath, sarifBytes, 0o644); err != nil {
+		if err := writeOutputFile(*outPath, sarifBytes, *encPass); err != nil {
 			fmt.Fprintf(stderr, "write sarif: %v\n", err)
 			return 1
 		}
@@ -476,6 +523,98 @@ func runSARIF(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintln(stdout, string(sarifBytes))
+	return 0
+}
+
+func runGate(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope to evaluate")
+	maxHarvestable := fs.Int("max-harvestable", -1, "maximum allowed harvestable-now findings (-1 = disabled)")
+	maxClassical := fs.Int("max-classical", -1, "maximum allowed classical-only findings (-1 = disabled)")
+	baselinePath := fs.String("baseline", "", "optional previous posture DSSE envelope for regression comparison")
+	failOnRegression := fs.Bool("fail-on-regression", false, "fail with exit code 3 if harvestable-now or classical-only counts increased vs --baseline")
+	format := fs.String("format", "human", "output format: human or json")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	env, err := posture.LoadEnvelope(*inPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "load posture: %v\n", err)
+		return 1
+	}
+	p, hash, err := posture.DecodePosture(env)
+	if err != nil {
+		fmt.Fprintf(stderr, "decode posture: %v\n", err)
+		return 1
+	}
+	var basePtr *model.PosturePayload
+	if strings.TrimSpace(*baselinePath) != "" {
+		bEnv, err := posture.LoadEnvelope(*baselinePath)
+		if err != nil {
+			fmt.Fprintf(stderr, "load baseline posture: %v\n", err)
+			return 1
+		}
+		bp, _, err := posture.DecodePosture(bEnv)
+		if err != nil {
+			fmt.Fprintf(stderr, "decode baseline posture: %v\n", err)
+			return 1
+		}
+		basePtr = &bp
+	}
+	res := posture.EvaluateGate(p, posture.GateOptions{
+		MaxHarvestable:   *maxHarvestable,
+		MaxClassical:     *maxClassical,
+		FailOnRegression: *failOnRegression,
+		Baseline:         basePtr,
+	})
+	if *format == "json" {
+		b, _ := json.MarshalIndent(map[string]any{
+			"posture_sha256": hash,
+			"result":         res,
+		}, "", "  ")
+		fmt.Fprintln(stdout, string(b))
+	} else {
+		fmt.Fprint(stdout, res.Summary)
+	}
+	if !res.Passed {
+		return 3
+	}
+	return 0
+}
+
+func runDecrypt(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("decrypt", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	inPath := fs.String("in", "", "encrypted posture/CBOM/SARIF file produced with --encrypt-passphrase")
+	outPath := fs.String("out", "", "optional output path for decrypted plaintext (default: stdout)")
+	passphrase := fs.String("passphrase", "", "passphrase used to encrypt the file")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *inPath == "" || *passphrase == "" {
+		fmt.Fprintln(stderr, "decrypt requires --in <file> and --passphrase <secret>")
+		return 2
+	}
+	encBytes, err := os.ReadFile(*inPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "read encrypted file: %v\n", err)
+		return 1
+	}
+	plain, err := crypto.DecryptAtRest(encBytes, *passphrase)
+	if err != nil {
+		fmt.Fprintf(stderr, "decrypt failed: %v\n", err)
+		return 1
+	}
+	if *outPath != "" {
+		if err := os.WriteFile(*outPath, plain, 0o600); err != nil {
+			fmt.Fprintf(stderr, "write decrypted file: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Decrypted output written to %s\n", *outPath)
+		return 0
+	}
+	_, _ = stdout.Write(plain)
 	return 0
 }
 
@@ -834,9 +973,11 @@ Commands:
   scan          Scan declared hosts, network ranges/endpoints, and cloud accounts
   fast-scan     Fast targeted PC scan of known crypto locations (+ Windows Cert Store, or --demo)
   rollup        Combine multiple signed per-host posture records into one fleet posture record
-  posture       Render a signed estate posture record (human or JSON)
-  cbom          Export a CycloneDX 1.6 CBOM from a posture record
-  sarif         Export a SARIF 2.1.0 report from a posture record
+  posture       Render a signed estate posture record (human or JSON, optional --redact)
+  cbom          Export a CycloneDX 1.6 CBOM from a posture record (optional --redact, --encrypt-passphrase)
+  sarif         Export a SARIF 2.1.0 report from a posture record (optional --redact, --encrypt-passphrase)
+  gate          CI/CD policy gate on exact counts and baseline regressions (exit 0=pass, 3=breach)
+  decrypt       Decrypt an at-rest encrypted posture/CBOM/SARIF file (scrypt + AES-256-GCM)
   delta         Compare two posture records by SHA-256 hash
   verify        Verify a posture record in plain language
   investigate   Investigate gaps against a dual-signed remediation knowledge base

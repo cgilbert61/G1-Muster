@@ -163,9 +163,13 @@ CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o
 # 1-command Simulated PC Fast Scan Demo (safe anywhere, zero files touched)
 .\dist\muster.exe fast-scan --demo --key muster-keys.json --out demo-pc.dsse.json
 
-# Export SARIF 2.1.0 & CycloneDX 1.6 CBOM from any signed posture
-.\dist\muster.exe sarif --in pc-posture.dsse.json --out muster.sarif.json
-.\dist\muster.exe cbom --in pc-posture.dsse.json --out muster-cbom.json
+# Export SARIF 2.1.0 & CycloneDX 1.6 CBOM from any signed posture (optional --redact & --encrypt-passphrase)
+.\dist\muster.exe sarif --in pc-posture.dsse.json --out muster.sarif.json --redact
+.\dist\muster.exe cbom --in pc-posture.dsse.json --out muster-cbom.json --redact --encrypt-passphrase "vault-pass"
+.\dist\muster.exe decrypt --in muster-cbom.json --passphrase "vault-pass" --out muster-cbom-plain.json
+
+# CI/CD Policy Gate (exit 0 = pass, exit 3 = policy breach; exact counts & baseline regression only)
+.\dist\muster.exe gate --in pc-posture.dsse.json --max-harvestable 0 --baseline prev-posture.dsse.json --fail-on-regression
 
 # Roll up multiple signed per-host postures into one fleet posture (zero central host creds)
 .\dist\muster.exe rollup --estate prod-fleet --dir .\host-postures --pub muster-pub.json --key muster-keys.json --out fleet-posture.dsse.json
@@ -216,7 +220,7 @@ G1 Muster supports scanning mixed **Windows, Linux, macOS, container, and cloud*
 |---|---|---|---|
 | **1. Central Live Probing & Cloud APIs** | Any Linux/Windows server port + AWS, Azure, GCP | Probes live TLS 1.3 (`X25519MLKEM768`) / SSH (`mlkem768x25519-sha256`) handshakes and leaf cert chains over the network + read-only cloud control-plane APIs — **zero OS credentials needed**. | Immediate estate-wide baseline from any operator seat (Windows, Linux, or Docker). |
 | **2. Agentless Remote SSH** | Remote Linux hosts & Windows Server 2019/2022/2025 (with OpenSSH) | Connects over SSH using the operator's declared `ssh_user` + `ssh_key_path` (`hosts[].address`); auto-detects OS to inspect Linux OpenSSL/OpenSSH capabilities, nginx/Apache/HAProxy TLS configs, Let's Encrypt/`/etc/ssl` certs, and SSH keys — or Windows Server `Cert:\LocalMachine` & `CurrentUser` stores + `sshd_config`. | Centrally managed Linux and Windows SSH server fleets. |
-| **3. Distributed Single-Binary Run + `muster rollup` (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI**, then combine all signed per-host postures with **`muster rollup --estate prod-fleet --dir ./host-postures --pub muster-pub.json --out fleet.dsse.json`** (verifies every host's Ed25519 + ML-DSA-65 signature before rollup). | High-security, Federal/DoD, and air-gapped estates. |
+| **3. Distributed Single-Binary Run + `muster rollup` (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI** (inspecting PEM/DER, kubeconfig, PKCS#12, Java Keystore `.jks`/`cacerts`, and OS cert stores), then combine all signed per-host postures via CLI **`muster rollup`** or the **GUI Tab 1 Drag-and-Drop Fleet Rollup** card (verifies every host's Ed25519 + ML-DSA-65 signature before rollup). | High-security, Federal/DoD, and air-gapped estates. |
 | **4. Declared Local Docker Containers** | Local Linux containers (`containers[]`) | Uses read-only `docker cp` across standard Linux crypto paths (`/etc/ssl`, `/etc/pki`, `/etc/ssh`, `/etc/nginx`, `/var/lib/postgresql`) with no SSH daemon needed inside the container. | Containerized microservices and database/proxy stacks. |
 
 ---
@@ -269,7 +273,7 @@ http://127.0.0.1:<port>
 ├── POST /api/demo/full-loop   # Run end-to-end demo: Scan -> Apply 5 actionable fixes -> Re-Scan & Drift Delta
 ├── POST /api/cbom             # Export CycloneDX 1.6 CBOM JSON from posture envelope
 ├── POST /api/sarif            # Export SARIF 2.1.0 JSON report (harvestable-now=error, forge-later=warning, breaks-at-q=note)
-├── POST /api/report/html      # Export standalone, zero-CDN printable HTML auditor report
+├── POST /api/report/html      # Export standalone, zero-CDN printable HTML auditor report (supports optional redact:true & <90d expiry highlights)
 ├── POST /api/investigate      # Evaluate gaps against external dual-signed KB + Vendor-Gap Ledger
 ├── POST /api/project          # Compute dual-signed Paper Projection (is_projection: true)
 ├── POST /api/fix/propose      # Non-destructive diff proposal (never modifies files)
@@ -288,6 +292,7 @@ http://127.0.0.1:<port>
 - **GUI Exposure Fence:** Localhost (`127.0.0.1`) by default; non-loopback binds refuse to start without both `--allow-remote` and a constant-time verified Bearer `--auth-token`.
 - **No Readiness Scores:** Exact class counts and ordered exposure queue only (`harvestable-now` → `forge-later` → `breaks-at-q`).
 - **No Silent Mutations:** Every fix enforces `propose → confirm → snapshot → atomic write → validate (or rollback) → dual-signed record`.
+- **Blast-Radius Protection & Expiry Runway:** Optional deterministic `--redact` hashes hostnames, IPs, account IDs, and internal paths (`redacted:<kind>:<sha256[:10]>`) while preserving exact counts; optional `--encrypt-passphrase` / `muster decrypt` protects exported files at rest with `scrypt + AES-256-GCM`; Tab 2 provides `Expiring <30d` / `Expiring <90d` runway pills alongside live search.
 
 ---
 
