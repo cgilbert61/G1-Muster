@@ -96,7 +96,7 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		base := strings.ToLower(filepath.Base(cfgPath))
 		switch {
 		case strings.Contains(base, "sshd_config") || strings.Contains(base, "ssh_config"):
-			hybrid := strings.Contains(strings.ToLower(text), "mlkem768x25519") || strings.Contains(strings.ToLower(text), "sntrup761x25519")
+			hybrid, _ := HasHybridSSHKEX(text)
 			class := model.ClassClassicalOnly
 			if hybrid {
 				class = model.ClassHybrid
@@ -121,7 +121,7 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 				},
 			})
 		case strings.Contains(base, "nginx") || strings.Contains(base, "apache") || strings.Contains(base, "httpd") || strings.Contains(base, "haproxy") || strings.HasSuffix(base, ".conf") || strings.HasSuffix(base, ".cfg"):
-			hybrid := strings.Contains(text, "X25519MLKEM768")
+			hybrid, _ := HasHybridTLSKEX(text)
 			class := model.ClassClassicalOnly
 			if hybrid {
 				class = model.ClassHybrid
@@ -164,27 +164,55 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		if err != nil {
 			continue
 		}
-		// Recognize operator-managed ML-DSA-65 (FIPS 204) root public keys emitted by local-ca
-		if strings.Contains(string(raw), "ML-DSA-65 ROOT PUBLIC KEY") && !strings.Contains(string(raw), "BEGIN CERTIFICATE") {
+		// Recognize NIST FIPS 203/204/205 (ML-DSA, SLH-DSA, ML-KEM) or IETF Composite certs/roots
+		// directly from raw ASN.1 OIDs or PEM headers (even when Go's crypto/x509 cannot parse them).
+		if det := DetectPQCFromBytes(raw); det.Matched && !strings.Contains(string(raw), "BEGIN CERTIFICATE") {
+			expCls := model.ExposureClass("")
+			if det.Class != model.ClassPQC {
+				expCls = model.ExposureForgeLater
+			}
 			res.Findings = append(res.Findings, model.Finding{
-				ID:        fmt.Sprintf("host-%s-pqc-root-%s", h.ID, sanitizeID(filepath.Base(certPath))),
-				ScopeID:   h.ID,
-				ScopeType: model.ScopeTypeHost,
-				Target:    certPath,
-				Category:  "certificate",
-				Summary:   fmt.Sprintf("Operator-managed ML-DSA-65 (FIPS 204) local CA root (%s)", filepath.Base(certPath)),
-				Class:     model.ClassPQC,
+				ID:            fmt.Sprintf("host-%s-pqc-%s", h.ID, sanitizeID(filepath.Base(certPath))),
+				ScopeID:       h.ID,
+				ScopeType:     model.ScopeTypeHost,
+				Target:        certPath,
+				Category:      "certificate",
+				Summary:       fmt.Sprintf("Post-quantum %s (%s) asset (%s)", det.Algorithm, det.Standard, filepath.Base(certPath)),
+				Class:         det.Class,
+				ExposureClass: expCls,
 				Evidence: model.Evidence{
 					Source:    "host-cert",
-					Algorithm: "ML-DSA-65",
-					KeyType:   "ML-DSA-65",
-					KeySize:   1952,
+					Algorithm: det.Algorithm,
+					KeyType:   det.Algorithm,
 				},
 			})
 			continue
 		}
 		certs, err := parseCertFile(raw)
 		if err != nil {
+			// If Go's x509.ParseCertificate failed (e.g. OpenSSL 3.5 ML-DSA/SLH-DSA/Composite X.509 cert),
+			// still classify it accurately using raw ASN.1 OID detection.
+			if det := DetectPQCFromBytes(raw); det.Matched {
+				expCls := model.ExposureClass("")
+				if det.Class != model.ClassPQC {
+					expCls = model.ExposureForgeLater
+				}
+				res.Findings = append(res.Findings, model.Finding{
+					ID:            fmt.Sprintf("host-%s-pqc-cert-%s", h.ID, sanitizeID(filepath.Base(certPath))),
+					ScopeID:       h.ID,
+					ScopeType:     model.ScopeTypeHost,
+					Target:        certPath,
+					Category:      "certificate",
+					Summary:       fmt.Sprintf("Host certificate %s (%s, %s)", filepath.Base(certPath), det.Algorithm, det.Standard),
+					Class:         det.Class,
+					ExposureClass: expCls,
+					Evidence: model.Evidence{
+						Source:    "host-cert",
+						Algorithm: det.Algorithm,
+						KeyType:   det.Algorithm,
+					},
+				})
+			}
 			continue
 		}
 		isPublicBundle := isPublicCABundlePath(certPath)

@@ -126,18 +126,39 @@ func (p *Provider) Inventory(ctx context.Context, scope model.CloudScope) (*clou
 			}
 			if json.Unmarshal(body, &kmsResp) == nil {
 				for _, k := range kmsResp.Keys {
+					keyClass := model.ClassClassicalOnly
+					expClass := model.ExposureBreaksAtQ
+					alg := ""
+					summary := fmt.Sprintf("KMS key %s inventoried in %s", k.KeyId, region)
+					if descBody, dErr := p.signedJSONRequest(ctx, "kms", region, scope.EndpointURL, "TrentService.DescribeKey", fmt.Sprintf(`{"KeyId":%q}`, k.KeyId)); dErr == nil {
+						var desc struct {
+							KeyMetadata struct {
+								KeySpec string `json:"KeySpec"`
+							} `json:"KeyMetadata"`
+						}
+						if json.Unmarshal(descBody, &desc) == nil && desc.KeyMetadata.KeySpec != "" {
+							alg = desc.KeyMetadata.KeySpec
+							up := strings.ToUpper(alg)
+							if strings.HasPrefix(up, "ML_DSA_") || strings.Contains(up, "ML-DSA") {
+								keyClass = model.ClassPQC
+								expClass = ""
+								summary = fmt.Sprintf("KMS key %s in %s uses post-quantum %s (FIPS 204)", k.KeyId, region, alg)
+							}
+						}
+					}
 					res.Findings = append(res.Findings, model.Finding{
 						ID:            "aws-kms-" + shortHash(k.KeyArn),
 						ScopeID:       scope.ID,
 						ScopeType:     model.ScopeTypeCloud,
 						Target:        k.KeyArn,
 						Category:      "kms-key",
-						Summary:       fmt.Sprintf("KMS key %s inventoried in %s", k.KeyId, region),
-						Class:         model.ClassClassicalOnly,
-						ExposureClass: model.ExposureBreaksAtQ,
+						Summary:       summary,
+						Class:         keyClass,
+						ExposureClass: expClass,
 						Evidence: model.Evidence{
-							Source:   "aws-kms",
-							Provider: "aws-kms",
+							Source:    "aws-kms",
+							Provider:  "aws-kms",
+							Algorithm: alg,
 						},
 					})
 				}

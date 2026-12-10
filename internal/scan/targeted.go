@@ -316,7 +316,7 @@ func classifyCryptoFile(path string, d os.DirEntry, emit func(kind, path string)
 		emit("config", path)
 	case ext == ".pem" || ext == ".crt" || ext == ".cer" || ext == ".der":
 		if raw, rErr := os.ReadFile(path); rErr == nil {
-			if _, cErr := parseCertFile(raw); cErr == nil || strings.Contains(string(raw), "ML-DSA-65 ROOT PUBLIC KEY") {
+			if _, cErr := parseCertFile(raw); cErr == nil || DetectPQCFromBytes(raw).Matched {
 				emit("cert", path)
 			} else if strings.Contains(string(raw), "PRIVATE KEY") {
 				emit("key", path)

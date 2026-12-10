@@ -72,18 +72,28 @@ func scanOSCertStores(hostID string) ([]model.Finding, []string) {
 			if isPublicRoot {
 				prov = "public-ca-root-store"
 			}
+			certClass := model.ClassClassicalOnly
+			expClass := model.ExposureForgeLater
+			alg := c.SignatureAlgorithm.String()
+			if det := DetectPQCFromDER(block.Bytes); det.Matched {
+				certClass = det.Class
+				alg = det.Algorithm
+				if det.Class == model.ClassPQC {
+					expClass = ""
+				}
+			}
 			findings = append(findings, model.Finding{
 				ID:            fmt.Sprintf("host-%s-mac-%s-%s", hostID, sanitizeID(spec.Label), thumb[:12]),
 				ScopeID:       hostID,
 				ScopeType:     model.ScopeTypeHost,
 				Target:        fmt.Sprintf("keychain://%s/%s", spec.Label, subject),
 				Category:      "certificate",
-				Summary:       fmt.Sprintf("macOS Keychain [%s] %s (%s %d-bit, sig=%s)", spec.Label, subject, keyType, keySize, c.SignatureAlgorithm),
-				Class:         model.ClassClassicalOnly,
-				ExposureClass: model.ExposureForgeLater,
+				Summary:       fmt.Sprintf("macOS Keychain [%s] %s (%s %d-bit, sig=%s)", spec.Label, subject, keyType, keySize, alg),
+				Class:         certClass,
+				ExposureClass: expClass,
 				Evidence: model.Evidence{
 					Source:    "macos-keychain",
-					Algorithm: c.SignatureAlgorithm.String(),
+					Algorithm: alg,
 					KeyType:   keyType,
 					KeySize:   keySize,
 					Issuer:    c.Issuer.CommonName,
