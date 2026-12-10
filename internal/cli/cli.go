@@ -64,6 +64,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runScan(args[1:], stdout, stderr)
 	case "fast-scan":
 		return runFastScan(args[1:], stdout, stderr)
+	case "rollup":
+		return runRollup(args[1:], stdout, stderr)
 	case "posture":
 		return runPosture(args[1:], stdout, stderr)
 	case "cbom":
@@ -215,6 +217,89 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	if *compDir != "" {
 		for _, c := range built.Components {
 			_ = posture.SaveEnvelope(filepath.Join(*compDir, c.ScopeID+".component.dsse.json"), c.Envelope)
+		}
+	}
+	if *format == "json" {
+		b, _ := render.RenderJSON(built.PosturePayload, built.PostureSHA256)
+		fmt.Fprintln(stdout, string(b))
+	} else {
+		fmt.Fprint(stdout, render.RenderHuman(built.PosturePayload, built.PostureSHA256))
+	}
+	return 0
+}
+
+func runRollup(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("rollup", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	estateName := fs.String("estate", "fleet-rollup", "rolled-up fleet estate name")
+	inFiles := fs.String("in", "", "comma-separated paths to signed per-host posture DSSE files")
+	inDir := fs.String("dir", "", "optional directory containing signed *.dsse.json host posture files")
+	pubPath := fs.String("pub", "", "optional public key bundle to verify every input posture before rollup")
+	keyPath := fs.String("key", "muster-keys.json", "operator dual signing key file for the rolled-up posture")
+	outPath := fs.String("out", "fleet-posture.dsse.json", "output path for rolled-up fleet posture record")
+	expiryDays := fs.Int("expiry-days", 30, "posture validity period in days")
+	format := fs.String("format", "human", "output format: human or json")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	var paths []string
+	for _, p := range strings.Split(*inFiles, ",") {
+		if t := strings.TrimSpace(p); t != "" {
+			paths = append(paths, t)
+		}
+	}
+	if dir := strings.TrimSpace(*inDir); dir != "" {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "read rollup dir %s: %v\n", dir, err)
+			return 1
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".dsse.json") {
+				paths = append(paths, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	if len(paths) == 0 {
+		fmt.Fprintln(stderr, "rollup requires --in <file1,file2,...> or --dir <folder>")
+		return 2
+	}
+
+	var envs []crypto.DSSEEnvelope
+	for _, p := range paths {
+		env, err := posture.LoadEnvelope(p)
+		if err != nil {
+			fmt.Fprintf(stderr, "load posture %s: %v\n", p, err)
+			return 1
+		}
+		envs = append(envs, env)
+	}
+
+	var verifier *crypto.KeyRing
+	if *pubPath != "" {
+		var err error
+		verifier, err = crypto.LoadPublicBundle(*pubPath)
+		if err != nil {
+			fmt.Fprintf(stderr, "load pub bundle: %v\n", err)
+			return 1
+		}
+	}
+	kr, err := crypto.LoadOrCreateKeyFile(*keyPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "key error: %v\n", err)
+		return 1
+	}
+
+	built, err := posture.RollupEnvelopes(kr, *estateName, envs, verifier, time.Duration(*expiryDays)*24*time.Hour, time.Now().UTC())
+	if err != nil {
+		fmt.Fprintf(stderr, "rollup failed: %v\n", err)
+		return 1
+	}
+	if *outPath != "" {
+		if err := posture.SaveEnvelope(*outPath, built.PostureEnvelope); err != nil {
+			fmt.Fprintf(stderr, "save rolled-up posture: %v\n", err)
+			return 1
 		}
 	}
 	if *format == "json" {
@@ -748,6 +833,7 @@ Usage:
 Commands:
   scan          Scan declared hosts, network ranges/endpoints, and cloud accounts
   fast-scan     Fast targeted PC scan of known crypto locations (+ Windows Cert Store, or --demo)
+  rollup        Combine multiple signed per-host posture records into one fleet posture record
   posture       Render a signed estate posture record (human or JSON)
   cbom          Export a CycloneDX 1.6 CBOM from a posture record
   sarif         Export a SARIF 2.1.0 report from a posture record

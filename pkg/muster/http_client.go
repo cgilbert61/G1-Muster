@@ -85,6 +85,20 @@ func (c *HTTPClient) ExportSARIF(ctx context.Context, env DSSEEnvelope) ([]byte,
 	return c.postRaw(ctx, "/api/sarif", env)
 }
 
+// Rollup combines multiple dual-signed per-host posture envelopes on the remote server.
+func (c *HTTPClient) Rollup(ctx context.Context, estateName string, envelopes []DSSEEnvelope, verifyInputs bool) (*ScanResponse, error) {
+	var out ScanResponse
+	body := map[string]any{
+		"estate_name": estateName,
+		"envelopes":   envelopes,
+		"verify":      verifyInputs,
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/rollup", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *HTTPClient) postRaw(ctx context.Context, path string, in any) ([]byte, error) {
 	bodyBytes, err := json.Marshal(in)
 	if err != nil {

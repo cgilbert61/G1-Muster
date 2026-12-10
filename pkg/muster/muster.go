@@ -184,6 +184,25 @@ func (s *LocalSDK) ExportSARIF(env DSSEEnvelope) ([]byte, error) {
 	return render.RenderSARIF(p, hash)
 }
 
+// Rollup combines multiple dual-signed per-host posture envelopes into a single fleet posture record.
+func (s *LocalSDK) Rollup(estateName string, envelopes []DSSEEnvelope, verifyInputs bool, expiry time.Duration) (*ScanResponse, error) {
+	var verifier *KeyRing
+	if verifyInputs {
+		verifier = s.KeyRing
+	}
+	built, err := posture.RollupEnvelopes(s.KeyRing, estateName, envelopes, verifier, expiry, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	return &ScanResponse{
+		PostureSHA256: built.PostureSHA256,
+		Envelope:      built.PostureEnvelope,
+		Payload:       built.PosturePayload,
+		Report:        render.BuildReportDocument(built.PosturePayload, built.PostureSHA256),
+		Human:         render.RenderHuman(built.PosturePayload, built.PostureSHA256),
+	}, nil
+}
+
 func (s *LocalSDK) buildScanResponse(out *scan.EstateScanOutput, expiry time.Duration) (*ScanResponse, error) {
 	built, err := posture.BuildEstatePosture(s.KeyRing, out, expiry, time.Now().UTC())
 	if err != nil {

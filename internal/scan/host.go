@@ -351,10 +351,29 @@ func scanSSHHost(ctx context.Context, h model.HostScope, dialFn DialFunc) HostSc
 		return string(out)
 	}
 
+	unameOut := strings.TrimSpace(runRemote("uname -s 2>/dev/null || echo WINDOWS"))
+	isRemoteWindows := strings.EqualFold(unameOut, "WINDOWS") || strings.Contains(strings.ToLower(unameOut), "not recognized")
+
+	if isRemoteWindows {
+		winFindings, winStores := collectRemoteWindowsFindings(h.ID, runRemote)
+		res.Findings = append(res.Findings, winFindings...)
+		res.CertStoresScanned = append(res.CertStoresScanned, winStores...)
+		return res
+	}
+
 	opensslOut := runRemote("openssl list -kem-algorithms 2>/dev/null || true")
 	sshOut := runRemote("ssh -Q kex 2>/dev/null || true")
 	res.OpenSSLHasMLKEM = strings.Contains(opensslOut, "MLKEM") || strings.Contains(opensslOut, "ML-KEM")
 	res.OpenSSHHasHyb = strings.Contains(sshOut, "mlkem768x25519") || strings.Contains(sshOut, "sntrup761x25519")
+
+	opensslCap := "classical-only (no ML-KEM in probed OpenSSL providers)"
+	if res.OpenSSLHasMLKEM {
+		opensslCap = "X25519MLKEM768 supported (probed OpenSSL 3.5+ capability)"
+	}
+	sshCap := "classical-only (no hybrid KEX in probed OpenSSH)"
+	if res.OpenSSHHasHyb {
+		sshCap = "mlkem768x25519-sha256 supported (probed OpenSSH capability)"
+	}
 
 	sshdText := runRemote("cat /etc/ssh/sshd_config 2>/dev/null || true")
 	if sshdText != "" {
@@ -373,15 +392,20 @@ func scanSSHHost(ctx context.Context, h model.HostScope, dialFn DialFunc) HostSc
 			Class:         class,
 			ExposureClass: model.ExposureHarvestableNow,
 			Evidence: model.Evidence{
-				Source:        "host-config",
-				Configured:    extractLineContaining(sshdText, "KexAlgorithms"),
-				HybridOffered: &hybrid,
+				Source:          "host-config",
+				Configured:      extractLineContaining(sshdText, "KexAlgorithms"),
+				HybridOffered:   &hybrid,
+				StackCapability: sshCap,
 				Details: map[string]string{
 					"openssh_hybrid_capable": fmt.Sprintf("%t", res.OpenSSHHasHyb),
+					"transport":              "ssh-agentless",
 				},
 			},
 		})
 	}
+
+	// Collect remote Linux TLS configs, certificates, and SSH signing keys over the same SSH channel
+	res.Findings = append(res.Findings, collectRemoteLinuxFindings(h.ID, opensslCap, sshCap, res.OpenSSLHasMLKEM, res.OpenSSHHasHyb, runRemote)...)
 	return res
 }
 

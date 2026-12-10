@@ -208,8 +208,8 @@ G1 Muster supports scanning mixed **Windows, Linux, macOS, container, and cloud*
 | Deployment Model | Target OS / Assets | How Local Certs & Configs Are Reached | Best Fit |
 |---|---|---|---|
 | **1. Central Live Probing & Cloud APIs** | Any Linux/Windows server port + AWS, Azure, GCP | Probes live TLS 1.3 (`X25519MLKEM768`) / SSH (`mlkem768x25519-sha256`) handshakes and leaf cert chains over the network + read-only cloud control-plane APIs — **zero OS credentials needed**. | Immediate estate-wide baseline from any operator seat (Windows, Linux, or Docker). |
-| **2. Agentless Remote SSH** | Remote Linux hosts (and Windows Server 2019/2022/2025 with OpenSSH) | Connects over SSH using the operator's declared `ssh_user` + `ssh_key_path` (`hosts[].address`) to probe OpenSSL/OpenSSH capability and inspect `/etc/ssh/sshd_config` and host configs. | Centrally managed Linux/SSH server fleets. |
-| **3. Distributed Single-Binary Run (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI** to inspect native **Windows CryptoAPI stores** (`CurrentUser\My`, `LocalMachine\My/Root/CA`), **macOS Keychains**, kubeconfigs, PKCS#12 bundles, and known Linux paths — emitting dual-signed per-host DSSE posture records without any central server holding fleet-wide Admin/SSH keys. | High-security, Federal/DoD, and air-gapped estates. |
+| **2. Agentless Remote SSH** | Remote Linux hosts & Windows Server 2019/2022/2025 (with OpenSSH) | Connects over SSH using the operator's declared `ssh_user` + `ssh_key_path` (`hosts[].address`); auto-detects OS to inspect Linux OpenSSL/OpenSSH capabilities, nginx/Apache/HAProxy TLS configs, Let's Encrypt/`/etc/ssl` certs, and SSH keys — or Windows Server `Cert:\LocalMachine` & `CurrentUser` stores + `sshd_config`. | Centrally managed Linux and Windows SSH server fleets. |
+| **3. Distributed Single-Binary Run + `muster rollup` (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI**, then combine all signed per-host postures with **`muster rollup --estate prod-fleet --dir ./host-postures --pub muster-pub.json --out fleet.dsse.json`** (verifies every host's Ed25519 + ML-DSA-65 signature before rollup). | High-security, Federal/DoD, and air-gapped estates. |
 | **4. Declared Local Docker Containers** | Local Linux containers (`containers[]`) | Uses read-only `docker cp` across standard Linux crypto paths (`/etc/ssl`, `/etc/pki`, `/etc/ssh`, `/etc/nginx`, `/var/lib/postgresql`) with no SSH daemon needed inside the container. | Containerized microservices and database/proxy stacks. |
 
 ---
@@ -267,6 +267,7 @@ http://127.0.0.1:<port>
 ├── POST /api/fix/propose      # Non-destructive diff proposal (never modifies files)
 ├── POST /api/fix/apply        # Confirmed fix apply with snapshot, validation, rollback & FixRecord
 ├── POST /api/verify           # First-class plain-language dual-signature & coverage verification
+├── POST /api/rollup           # Combine multiple signed per-host posture envelopes into one fleet posture
 └── POST /api/delta            # Compare two posture records by SHA-256 hash
 ```
 

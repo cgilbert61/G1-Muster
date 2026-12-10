@@ -737,6 +737,37 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		})
 	})
 
+	mux.HandleFunc("/api/rollup", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			EstateName string                `json:"estate_name"`
+			Envelopes  []crypto.DSSEEnvelope `json:"envelopes"`
+			Verify     bool                  `json:"verify"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var verifier *crypto.KeyRing
+		if req.Verify {
+			verifier = cfg.KeyRing
+		}
+		built, err := posture.RollupEnvelopes(cfg.KeyRing, req.EstateName, req.Envelopes, verifier, model.DefaultPostureExpiry(), time.Now().UTC())
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"posture_sha256": built.PostureSHA256,
+			"envelope":       built.PostureEnvelope,
+			"report":         render.BuildReportDocument(built.PosturePayload, built.PostureSHA256),
+			"human":          render.RenderHuman(built.PosturePayload, built.PostureSHA256),
+		})
+	})
+
 	mux.HandleFunc("/api/delta", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
