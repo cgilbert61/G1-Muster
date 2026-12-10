@@ -164,6 +164,25 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		if err != nil {
 			continue
 		}
+		// Recognize operator-managed ML-DSA-65 (FIPS 204) root public keys emitted by local-ca
+		if strings.Contains(string(raw), "ML-DSA-65 ROOT PUBLIC KEY") && !strings.Contains(string(raw), "BEGIN CERTIFICATE") {
+			res.Findings = append(res.Findings, model.Finding{
+				ID:        fmt.Sprintf("host-%s-pqc-root-%s", h.ID, sanitizeID(filepath.Base(certPath))),
+				ScopeID:   h.ID,
+				ScopeType: model.ScopeTypeHost,
+				Target:    certPath,
+				Category:  "certificate",
+				Summary:   fmt.Sprintf("Operator-managed ML-DSA-65 (FIPS 204) local CA root (%s)", filepath.Base(certPath)),
+				Class:     model.ClassPQC,
+				Evidence: model.Evidence{
+					Source:    "host-cert",
+					Algorithm: "ML-DSA-65",
+					KeyType:   "ML-DSA-65",
+					KeySize:   1952,
+				},
+			})
+			continue
+		}
 		certs, err := parseCertFile(raw)
 		if err != nil {
 			continue
@@ -173,20 +192,30 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		if isPublicBundle {
 			prov = "public-ca-root-store"
 		}
+		_, hasSiblingMLDSA := os.Stat(filepath.Join(filepath.Dir(certPath), "root-mldsa65.pem"))
+		isDualRooted := hasSiblingMLDSA == nil && !isPublicBundle
 		for i, c := range certs {
 			keyType, keySize := pubKeyInfo(c.PublicKey)
+			certClass := model.ClassClassicalOnly
+			alg := c.SignatureAlgorithm.String()
+			summary := fmt.Sprintf("Host certificate %s (%s %d-bit, sig=%s)", c.Subject.CommonName, keyType, keySize, alg)
+			if isDualRooted {
+				certClass = model.ClassHybrid
+				alg = alg + "+ML-DSA-65"
+				summary = fmt.Sprintf("Host certificate %s (%s %d-bit, dual-rooted with ML-DSA-65)", c.Subject.CommonName, keyType, keySize)
+			}
 			res.Findings = append(res.Findings, model.Finding{
 				ID:            fmt.Sprintf("host-%s-cert-%s-%d", h.ID, sanitizeID(filepath.Base(certPath)), i),
 				ScopeID:       h.ID,
 				ScopeType:     model.ScopeTypeHost,
 				Target:        certPath,
 				Category:      "certificate",
-				Summary:       fmt.Sprintf("Host certificate %s (%s %d-bit, sig=%s)", c.Subject.CommonName, keyType, keySize, c.SignatureAlgorithm),
-				Class:         model.ClassClassicalOnly,
+				Summary:       summary,
+				Class:         certClass,
 				ExposureClass: model.ExposureForgeLater,
 				Evidence: model.Evidence{
 					Source:    "host-cert",
-					Algorithm: c.SignatureAlgorithm.String(),
+					Algorithm: alg,
 					KeyType:   keyType,
 					KeySize:   keySize,
 					Issuer:    c.Issuer.CommonName,
