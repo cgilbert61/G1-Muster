@@ -434,7 +434,7 @@ func resolveLocalCADir(target string) string {
 		t = t[:idx]
 	}
 	// If target points to an existing file (e.g. .pem, .crt, kubeconfig), place CA in a sibling muster-local-ca dir
-	if info, err := os.Stat(t); err == nil && !info.IsDir() {
+	if info, err := model.StatConfined(t); err == nil && !info.IsDir() {
 		return filepath.Join(filepath.Dir(t), "muster-local-ca")
 	}
 	ext := strings.ToLower(filepath.Ext(t))

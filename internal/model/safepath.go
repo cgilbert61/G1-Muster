@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -53,4 +54,34 @@ func EnsureWithinRoots(target string, roots []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("path %q is outside allowed filesystem roots", target)
+}
+
+// ReadFileConfined validates path with CleanSafePath and reads only the single
+// filename inside its parent directory via Go's os.OpenRoot confinement barrier.
+func ReadFileConfined(path string) ([]byte, error) {
+	safe, err := CleanSafePath(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(safe))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.ReadFile(filepath.Base(safe))
+}
+
+// StatConfined validates path with CleanSafePath and stats only the single
+// entry inside its parent directory via Go's os.OpenRoot confinement barrier.
+func StatConfined(path string) (os.FileInfo, error) {
+	safe, err := CleanSafePath(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(safe))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return root.Stat(filepath.Base(safe))
 }

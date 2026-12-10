@@ -160,7 +160,7 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 			res.Findings = append(res.Findings, parsePKCS12Certs(h.ID, certPath)...)
 			continue
 		}
-		raw, err := os.ReadFile(certPath)
+		raw, err := model.ReadFileConfined(certPath)
 		if err != nil {
 			continue
 		}
@@ -220,7 +220,7 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		if isPublicBundle {
 			prov = "public-ca-root-store"
 		}
-		_, hasSiblingMLDSA := os.Stat(filepath.Join(filepath.Dir(certPath), "root-mldsa65.pem"))
+		_, hasSiblingMLDSA := model.StatConfined(filepath.Join(filepath.Dir(certPath), "root-mldsa65.pem"))
 		isDualRooted := hasSiblingMLDSA == nil && !isPublicBundle
 		for i, c := range certs {
 			keyType, keySize := pubKeyInfo(c.PublicKey)

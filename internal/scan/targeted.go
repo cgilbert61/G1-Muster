@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/cgilbert61/G1-Muster/internal/model"
 )
 
 // knownUserSubdirs are standard per-user directories where SSH keys, GPG keys,
@@ -315,7 +317,7 @@ func classifyCryptoFile(path string, d os.DirEntry, emit func(kind, path string)
 		strings.Contains(base, "haproxy") && ext == ".cfg":
 		emit("config", path)
 	case ext == ".pem" || ext == ".crt" || ext == ".cer" || ext == ".der":
-		if raw, rErr := os.ReadFile(path); rErr == nil {
+		if raw, rErr := model.ReadFileConfined(path); rErr == nil {
 			if _, cErr := parseCertFile(raw); cErr == nil || DetectPQCFromBytes(raw).Matched {
 				emit("cert", path)
 			} else if strings.Contains(string(raw), "PRIVATE KEY") {
