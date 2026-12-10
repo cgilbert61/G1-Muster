@@ -488,6 +488,7 @@
           <div class="row">
             <button class="btn" onclick="launchPointAndShootScan()">Scan Estate &amp; Generate Report</button>
             <button class="btn secondary" onclick="runSimulatedPCFastScanDemo()">⚡ Simulate PC Fast Scan (Demo)</button>
+            <button class="btn secondary" onclick="runFullDemoLoop()">▶ Full Demo Loop (Scan → Fix All → Re-Scan)</button>
             <button class="btn secondary" onclick="loadQuickDemoTarget()">Fill /demo-estate Demo Target</button>
           </div>
           <span class="hint" style="margin:0">Produces dual-signed Ed25519 + ML-DSA-65 posture record</span>
@@ -519,6 +520,15 @@
         </div>
 
         <div id="reportWarning" class="status-bar" style="margin-top:0.75rem"></div>
+
+        <div id="demoLoopPanel" class="card" style="display:none;margin-top:0.75rem;background:var(--surface-alt);border-color:var(--ok)">
+          <div class="row" style="justify-content:space-between;margin-bottom:0.4rem">
+            <h3 style="margin:0;color:var(--ok)">Full End-to-End Demo Loop Complete (Scan → Fix All Actionable → Re-Scan &amp; Delta)</h3>
+            <button class="btn secondary sm" type="button" onclick="document.getElementById('demoLoopPanel').style.display='none'">Hide</button>
+          </div>
+          <div id="demoLoopSummary" style="font-size:0.86rem;line-height:1.5"></div>
+          <pre id="demoLoopDelta" style="max-height:280px;overflow-y:auto"></pre>
+        </div>
 
         <div id="investigatePanel" class="card" style="display:none;margin-top:0.75rem;background:var(--surface-alt)">
           <div class="row" style="justify-content:space-between">
@@ -1156,15 +1166,54 @@
 
     async function runSimulatedPCFastScanDemo() {
       setStatus('Running simulated Windows PC Fast Scan demo...', '');
+      const dlp = document.getElementById('demoLoopPanel');
+      if (dlp) dlp.style.display = 'none';
       try {
         const res = await postJSON('/api/demo/pc-fast-scan', {});
         lastEnvelope = res.envelope;
         lastPostureHash = res.posture_sha256;
+        setQueueFilter('all');
         renderReport(res);
         setStatus('Simulated PC Fast Scan Demo complete (8 sample PC findings, dual-signed SHA-256: ' + res.posture_sha256 + ')', 'ok');
         switchTab('report', document.querySelectorAll('.tab-btn')[1]);
       } catch (err) {
         setStatus('Demo scan error: ' + err.message, 'err');
+      }
+    }
+
+    async function runFullDemoLoop() {
+      setStatus('Running Full End-to-End Demo Loop (1. Scan -> 2. Apply 5 Actionable Fixes -> 3. Re-Scan & Drift Delta)...', '');
+      try {
+        const res = await postJSON('/api/demo/full-loop', {});
+        lastEnvelope = res.envelope;
+        lastPostureHash = res.posture_sha256;
+        setQueueFilter('all');
+        renderReport(res);
+
+        const b = res.before_counts || {};
+        const a = res.after_counts || {};
+        const applied = res.fixes_applied || [];
+        const skipped = res.vendor_skipped || [];
+
+        let html = `<p style="margin:0 0 0.45rem"><strong>Step 1 (Before Scan):</strong> PQC <code>${b.pqc || 0}</code> · Hybrid <code>${b.hybrid || 0}</code> · Classical-Only <code>${b.classical_only || 0}</code> (SHA-256 <code>${escapeHTML((res.before_sha256 || '').slice(0, 16))}...</code>)</p>`;
+        html += `<p style="margin:0 0 0.35rem"><strong>Step 2 (${applied.length} Operator-Actionable Fixes Applied &amp; Dual-Signed):</strong></p><ul style="margin:0 0 0.5rem 1.2rem;padding:0">`;
+        applied.forEach(fx => {
+          html += `<li><code>${escapeHTML(fx.fix_class)}</code> on <code>${escapeHTML(fx.target)}</code> → <strong>${escapeHTML(fx.outcome)}</strong> (<code>${escapeHTML((fx.fix_sha256 || '').slice(0, 12))}</code>)</li>`;
+        });
+        html += `</ul>`;
+        if (skipped.length > 0) {
+          html += `<p style="margin:0 0 0.45rem"><strong>Honestly Skipped (${skipped.length} Public CA roots — Waiting on Vendor):</strong> ${skipped.map(s => `<code>${escapeHTML(s)}</code>`).join(', ')}</p>`;
+        }
+        html += `<p style="margin:0 0 0.45rem"><strong>Step 3 (After Re-Scan):</strong> PQC <code>${a.pqc || 0}</code> · Hybrid <code>${a.hybrid || 0}</code> · Classical-Only <code>${a.classical_only || 0}</code> (remaining 2 are vendor-blocked public CA roots)</p>`;
+
+        document.getElementById('demoLoopSummary').innerHTML = html;
+        document.getElementById('demoLoopDelta').textContent = res.delta_plain || '';
+        document.getElementById('demoLoopPanel').style.display = 'block';
+
+        setStatus(`Full Demo Loop complete: ${applied.length} fixes applied, ${skipped.length} vendor-blocked public CAs tracked, posture re-scanned & delta computed.`, 'ok');
+        switchTab('report', document.querySelectorAll('.tab-btn')[1]);
+      } catch (err) {
+        setStatus('Full Demo Loop error: ' + err.message, 'err');
       }
     }
 

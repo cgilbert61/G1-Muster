@@ -258,6 +258,103 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		})
 	})
 
+	// Guided end-to-end demo loop: Scan -> Apply all operator-actionable demo fixes -> Re-Scan -> Drift Delta.
+	// Uses a fresh ephemeral Fix Engine on the simulated demo-windows-pc scope (touches zero real files).
+	mux.HandleFunc("/api/demo/full-loop", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		now := time.Now().UTC()
+		beforeOut := scan.SimulatePCFastScan()
+		beforeBuilt, err := posture.BuildEstatePosture(cfg.KeyRing, beforeOut, model.DefaultPostureExpiry(), now)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+		type appliedDemoFix struct {
+			FixClass  model.FixClass `json:"fix_class"`
+			Target    string         `json:"target"`
+			Outcome   string         `json:"outcome"`
+			Summary   string         `json:"summary"`
+			FixSHA256 string         `json:"fix_sha256"`
+		}
+		var applied []appliedDemoFix
+		var vendorSkipped []string
+
+		demoFixEng := fix.NewEngine(cfg.KeyRing, nil)
+		for idx, f := range beforeBuilt.PosturePayload.Findings {
+			if f.Class == model.ClassPQC || f.Class == model.ClassHybrid {
+				continue
+			}
+			if f.Evidence.PublicCA {
+				vendorSkipped = append(vendorSkipped, f.Target+" (Waiting on Vendor — Public CA root)")
+				continue
+			}
+			var fc model.FixClass
+			switch f.Category {
+			case "sshd-config":
+				fc = model.FixClassSSHHybridKEX
+			case "tls-config":
+				fc = model.FixClassHybridTLS
+			case "signing-key":
+				fc = model.FixClassKeyPairing
+			case "certificate":
+				fc = model.FixClassLocalCA
+			default:
+				fc = model.FixClassHybridTLS
+			}
+			// Unique posture hash suffix per step so the simulated demo loop showcases all 5 classes cleanly
+			res, fErr := demoFixEng.Apply(r.Context(), fix.Request{
+				PostureHash:     fmt.Sprintf("%s-step-%d", beforeBuilt.PostureSHA256, idx+1),
+				ScopeID:         "demo-windows-pc",
+				ScopeType:       model.ScopeTypeHost,
+				FixClass:        fc,
+				Target:          f.Target,
+				CAPassphrase:    "demo-ephemeral-passphrase",
+				CADualRoot:      true,
+				CertValidityDay: 90,
+				Confirmation:    model.ConfirmationRecord{Confirmed: true, Channel: "gui-demo-loop"},
+				Now:             now.Add(time.Duration(idx+1) * time.Second),
+			})
+			if fErr != nil {
+				continue
+			}
+			applied = append(applied, appliedDemoFix{
+				FixClass:  fc,
+				Target:    f.Target,
+				Outcome:   string(res.Payload.Outcome),
+				Summary:   res.Payload.Summary,
+				FixSHA256: res.SHA256,
+			})
+		}
+
+		afterOut := scan.SimulatePCFastScanAfterFixes()
+		afterBuilt, err := posture.BuildEstatePosture(cfg.KeyRing, afterOut, model.DefaultPostureExpiry(), now.Add(10*time.Second))
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		delta, deltaPlain := render.RenderDelta(
+			beforeBuilt.PosturePayload, beforeBuilt.PostureSHA256,
+			afterBuilt.PosturePayload, afterBuilt.PostureSHA256,
+		)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"simulated_demo": true,
+			"before_counts":  beforeBuilt.PosturePayload.Counts,
+			"after_counts":   afterBuilt.PosturePayload.Counts,
+			"before_sha256":  beforeBuilt.PostureSHA256,
+			"posture_sha256": afterBuilt.PostureSHA256,
+			"envelope":       afterBuilt.PostureEnvelope,
+			"report":         render.BuildReportDocument(afterBuilt.PosturePayload, afterBuilt.PostureSHA256),
+			"fixes_applied":  applied,
+			"vendor_skipped": vendorSkipped,
+			"delta":          delta,
+			"delta_plain":    deltaPlain,
+		})
+	})
+
 	mux.HandleFunc("/api/scan", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
