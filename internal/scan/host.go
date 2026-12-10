@@ -168,6 +168,11 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		if err != nil {
 			continue
 		}
+		isPublicBundle := isPublicCABundlePath(certPath)
+		prov := ""
+		if isPublicBundle {
+			prov = "public-ca-root-store"
+		}
 		for i, c := range certs {
 			keyType, keySize := pubKeyInfo(c.PublicKey)
 			res.Findings = append(res.Findings, model.Finding{
@@ -186,6 +191,8 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 					KeySize:   keySize,
 					Issuer:    c.Issuer.CommonName,
 					ExpiresAt: c.NotAfter.UTC().Format(time.RFC3339),
+					PublicCA:  isPublicBundle,
+					Provider:  prov,
 				},
 			})
 		}
@@ -394,6 +401,19 @@ func detectServerStack(base, text string) string {
 func sanitizeID(s string) string {
 	r := strings.NewReplacer(".", "-", "/", "-", "\\", "-", " ", "-")
 	return r.Replace(strings.ToLower(s))
+}
+
+// isPublicCABundlePath detects OS/tool-shipped public CA trust bundles (Git, Mozilla,
+// Debian/RHEL ca-certificates) which are vendor-managed (providers-move), not operator-fixable.
+func isPublicCABundlePath(path string) bool {
+	p := strings.ToLower(filepath.ToSlash(filepath.Clean(path)))
+	base := filepath.Base(p)
+	return strings.Contains(base, "ca-bundle") ||
+		strings.Contains(base, "ca-certificates") ||
+		strings.Contains(p, "/git/usr/ssl/") ||
+		strings.Contains(p, "/etc/ssl/certs/") ||
+		strings.Contains(p, "/etc/pki/ca-trust/") ||
+		strings.Contains(p, "/usr/share/ca-certificates/")
 }
 
 // discoverDeclaredLocalDir walks only the operator-declared LocalRoot directory to locate

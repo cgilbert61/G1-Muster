@@ -103,6 +103,9 @@ func classifyGap(f model.Finding, byCategory map[string]model.KBEntry) model.Inv
 
 	case "certificate":
 		if f.Evidence.PublicCA {
+			if e, ok := byCategory["public-ca-root-store"]; ok && f.Evidence.Provider == "public-ca-root-store" {
+				return applyKBEntry(base, e)
+			}
 			return applyKBEntry(base, byCategory["acm-cert"])
 		}
 		return applyKBEntry(base, byCategory["certificate"])

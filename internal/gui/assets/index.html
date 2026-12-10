@@ -1240,6 +1240,9 @@
       const expRank = { 'harvestable-now': 0, 'forge-later': 1, 'breaks-at-q': 2 };
       const clsRank = { 'classical-only': 0, 'unknown': 1, 'hybrid': 2 };
       lastExposureQueue = (r.exposure_queue || []).slice().sort((a, b) => {
+        const av = (a.evidence && a.evidence.public_ca) ? 1 : 0;
+        const bv = (b.evidence && b.evidence.public_ca) ? 1 : 0;
+        if (av !== bv) return av - bv;
         const cr = (clsRank[a.class] ?? 3) - (clsRank[b.class] ?? 3);
         if (cr !== 0) return cr;
         return (expRank[a.exposure_class] ?? 3) - (expRank[b.exposure_class] ?? 3);
@@ -1356,17 +1359,27 @@
         const expClass = item.exposure_class === 'harvestable-now' ? 'pill-harvest'
           : item.exposure_class === 'forge-later' ? 'pill-forge' : 'pill-breaks';
         const isHybrid = item.class === 'hybrid';
+        const isVendorBlocked = !!(item.evidence && item.evidence.public_ca);
         const tr = document.createElement('tr');
         const fixCls = guessFixClass(item);
+        const actionHTML = isVendorBlocked
+          ? `<button class="btn secondary sm" type="button" title="Public CA / OS root trust store — waiting on vendor (providers-move)">Waiting on Vendor</button>`
+          : `<button class="btn secondary sm" type="button">${isHybrid ? 'Already Hybrid · View' : 'Propose Fix'}</button>`;
         tr.innerHTML = `
           <td><span class="pill ${expClass}">${item.exposure_class || 'n/a'}</span></td>
-          <td><span class="pill pill-class">${item.class}${isHybrid ? ' ✓' : ''}</span></td>
+          <td><span class="pill pill-class">${item.class}${isHybrid ? ' ✓' : ''}${isVendorBlocked ? ' · vendor' : ''}</span></td>
           <td><code>${item.scope_id}</code></td>
           <td><code>${item.target}</code></td>
           <td>${item.summary}</td>
-          <td><button class="btn secondary sm" type="button">${isHybrid ? 'Already Hybrid · View' : 'Propose Fix'}</button></td>
+          <td>${actionHTML}</td>
         `;
-        tr.querySelector('button').onclick = () => jumpToFix(item.scope_id, fixCls, item.target);
+        tr.querySelector('button').onclick = () => {
+          if (isVendorBlocked) {
+            runInvestigate();
+          } else {
+            jumpToFix(item.scope_id, fixCls, item.target);
+          }
+        };
         tbody.appendChild(tr);
       });
     }

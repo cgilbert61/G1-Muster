@@ -88,6 +88,11 @@ func scanOSCertStores(hostID string) ([]model.Finding, []string) {
 				subject = thumb[:12]
 			}
 			keyType, keySize := pubKeyInfo(c.PublicKey)
+			isPublicRoot := spec.Name == "ROOT" || spec.Name == "CA"
+			prov := ""
+			if isPublicRoot {
+				prov = "public-ca-root-store"
+			}
 			findings = append(findings, model.Finding{
 				ID:            fmt.Sprintf("host-%s-wincert-%s-%s", hostID, sanitizeID(spec.Label), thumb[:12]),
 				ScopeID:       hostID,
@@ -104,6 +109,8 @@ func scanOSCertStores(hostID string) ([]model.Finding, []string) {
 					KeySize:   keySize,
 					Issuer:    c.Issuer.CommonName,
 					ExpiresAt: c.NotAfter.UTC().Format(time.RFC3339),
+					PublicCA:  isPublicRoot,
+					Provider:  prov,
 					Details: map[string]string{
 						"store":             spec.Label,
 						"thumbprint_sha256": thumb,
