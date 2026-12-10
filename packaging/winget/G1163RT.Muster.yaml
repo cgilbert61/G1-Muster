@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+# G1 Muster — Windows Package Manager (Winget) Singleton Manifest Template
+# Verify InstallerSha256 against:
+#   https://github.com/cgilbert61/G1-Muster/releases/download/v2.1.0/SHA256SUMS.txt
+PackageIdentifier: G1163RT.Muster
+PackageVersion: 2.1.0
+PackageLocale: en-US
+Publisher: G1163RT Security Labs
+PublisherUrl: https://g1163rt.ai
+PublisherSupportUrl: https://github.com/cgilbert61/G1-Muster/issues
+PackageName: G1 Muster
+PackageUrl: https://g1163rt.ai/muster
+License: Apache-2.0
+LicenseUrl: https://github.com/cgilbert61/G1-Muster/blob/main/LICENSE
+ShortDescription: Post-quantum cryptography estate scanner, CycloneDX 1.6 CBOM, OSCAL 1.1.2, and dual-signed repair kit.
+Tags:
+  - post-quantum
+  - pqc
+  - cryptography
+  - cbom
+  - oscal
+  - sarif
+  - ml-dsa
+  - ml-kem
+  - security
+Installers:
+  - Architecture: x64
+    InstallerType: portable
+    InstallerUrl: https://github.com/cgilbert61/G1-Muster/releases/download/v2.1.0/muster_v2.1.0_windows_amd64.exe
+    # Populate from https://github.com/cgilbert61/G1-Muster/releases/download/v2.1.0/SHA256SUMS.txt
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    Commands:
+      - muster
+ManifestType: singleton
+ManifestVersion: 1.6.0

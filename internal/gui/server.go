@@ -558,6 +558,51 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		_, _ = w.Write(sarifBytes)
 	})
 
+	mux.HandleFunc("/api/oscal", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var rawReq map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&rawReq); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var env crypto.DSSEEnvelope
+		redact := false
+		if envRaw, wrapped := rawReq["envelope"]; wrapped {
+			if err := json.Unmarshal(envRaw, &env); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if redRaw, ok := rawReq["redact"]; ok {
+				_ = json.Unmarshal(redRaw, &redact)
+			}
+		} else {
+			rawBytes, _ := json.Marshal(rawReq)
+			if err := json.Unmarshal(rawBytes, &env); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		p, hash, err := posture.DecodePosture(env)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if redact {
+			p = render.RedactPosture(p)
+		}
+		oscalBytes, err := render.RenderOSCAL(p, hash)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(oscalBytes)
+	})
+
 	mux.HandleFunc("/api/report/html", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")

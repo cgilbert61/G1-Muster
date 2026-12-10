@@ -27,7 +27,7 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.0.4"
+const Version = "2.1.0"
 
 func writeOutputFile(path string, data []byte, encryptPassphrase string) error {
 	out := data
@@ -98,6 +98,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runCBOM(args[1:], stdout, stderr)
 	case "sarif":
 		return runSARIF(args[1:], stdout, stderr)
+	case "oscal":
+		return runOSCAL(args[1:], stdout, stderr)
+	case "sign":
+		return runSignFile(args[1:], stdout, stderr)
+	case "verify-file":
+		return runVerifyFile(args[1:], stdout, stderr)
 	case "gate":
 		return runGate(args[1:], stdout, stderr)
 	case "decrypt":
@@ -523,6 +529,125 @@ func runSARIF(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintln(stdout, string(sarifBytes))
+	return 0
+}
+
+func runOSCAL(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("oscal", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope")
+	outPath := fs.String("out", "", "optional output OSCAL 1.1.2 JSON path")
+	redact := fs.Bool("redact", false, "deterministically redact hostnames, IPs, account IDs, and internal file paths")
+	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	env, err := posture.LoadEnvelope(*inPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "load posture: %v\n", err)
+		return 1
+	}
+	p, hash, err := posture.DecodePosture(env)
+	if err != nil {
+		fmt.Fprintf(stderr, "decode posture: %v\n", err)
+		return 1
+	}
+	if *redact {
+		p = render.RedactPosture(p)
+	}
+	oscalBytes, err := render.RenderOSCAL(p, hash)
+	if err != nil {
+		fmt.Fprintf(stderr, "render oscal: %v\n", err)
+		return 1
+	}
+	if *outPath != "" {
+		if err := writeOutputFile(*outPath, oscalBytes, *encPass); err != nil {
+			fmt.Fprintf(stderr, "write oscal: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "OSCAL 1.1.2 assessment results & POA&M written to %s\n", *outPath)
+		return 0
+	}
+	fmt.Fprintln(stdout, string(oscalBytes))
+	return 0
+}
+
+func runSignFile(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("sign", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	filePath := fs.String("file", "", "path to artifact or SBOM file to dual-sign (required)")
+	keyPath := fs.String("key", "", "path to classical Ed25519 private key paired with <key>.mldsa65 (required)")
+	outPath := fs.String("out", "", "output path for dual-signed DSSE signature envelope (default: <file>.dsse.json)")
+	pubOut := fs.String("pub-out", "", "optional output path to write the paired public verification bundle")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *filePath == "" || *keyPath == "" {
+		fmt.Fprintln(stderr, "sign requires --file <artifact> and --key <classical-key> (with companion <key>.mldsa65)")
+		return 2
+	}
+	kr, err := crypto.LoadPairedKeyRing(*keyPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "load paired keys: %v\n", err)
+		return 1
+	}
+	env, payload, err := crypto.SignArtifactFile(kr, *filePath, time.Now().UTC())
+	if err != nil {
+		fmt.Fprintf(stderr, "sign artifact: %v\n", err)
+		return 1
+	}
+	targetOut := *outPath
+	if targetOut == "" {
+		targetOut = *filePath + ".dsse.json"
+	}
+	if err := posture.SaveEnvelope(targetOut, env); err != nil {
+		fmt.Fprintf(stderr, "save signature envelope: %v\n", err)
+		return 1
+	}
+	if *pubOut != "" {
+		if err := kr.SavePublicBundle(*pubOut); err != nil {
+			fmt.Fprintf(stderr, "save public bundle: %v\n", err)
+			return 1
+		}
+	}
+	fmt.Fprintf(stdout, "Dual-signed artifact %s (sha256: %s)\n  signature: %s\n", payload.FileName, payload.FileSHA256, targetOut)
+	return 0
+}
+
+func runVerifyFile(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("verify-file", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	filePath := fs.String("file", "", "path to artifact or SBOM file to verify (required)")
+	sigPath := fs.String("sig", "", "path to dual-signed DSSE signature envelope (required)")
+	pubPath := fs.String("pub", "", "path to public key verification bundle (required)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *filePath == "" || *sigPath == "" || *pubPath == "" {
+		fmt.Fprintln(stderr, "verify-file requires --file <artifact> --sig <artifact.dsse.json> --pub <pub-bundle>")
+		return 2
+	}
+	verifier, err := crypto.LoadPublicBundle(*pubPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "load public bundle: %v\n", err)
+		return 1
+	}
+	env, err := posture.LoadEnvelope(*sigPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "load signature envelope: %v\n", err)
+		return 1
+	}
+	res, err := crypto.VerifyArtifactFile(verifier, *filePath, env)
+	if err != nil {
+		fmt.Fprintf(stderr, "verify artifact error: %v\n", err)
+		return 1
+	}
+	if !res.Genuine {
+		fmt.Fprintf(stdout, "VERIFICATION FAILED: %s\n  Basis: %s\n  Reason: %s\n", *filePath, res.SignatureBasis, res.Reason)
+		return 1
+	}
+	fmt.Fprintf(stdout, "VERIFIED GENUINE: %s\n  Basis:   %s (%s + %s)\n  SHA-256: %s\n  Signed:  %s\n",
+		res.Payload.FileName, res.SignatureBasis, res.Ed25519KeyID, res.MLDSAKeyID, res.ActualSHA256, res.Payload.SignedAt)
 	return 0
 }
 
@@ -976,6 +1101,9 @@ Commands:
   posture       Render a signed estate posture record (human or JSON, optional --redact)
   cbom          Export a CycloneDX 1.6 CBOM from a posture record (optional --redact, --encrypt-passphrase)
   sarif         Export a SARIF 2.1.0 report from a posture record (optional --redact, --encrypt-passphrase)
+  oscal         Export OSCAL 1.1.2 Assessment Results & POA&M JSON (NIST SP 800-53 SC-8/SC-12/SC-13)
+  sign          Dual-sign any artifact or SBOM using a classical key + paired .mldsa65 companion key
+  verify-file   Verify a dual-signed artifact or SBOM against a public key bundle
   gate          CI/CD policy gate on exact counts and baseline regressions (exit 0=pass, 3=breach)
   decrypt       Decrypt an at-rest encrypted posture/CBOM/SARIF file (scrypt + AES-256-GCM)
   delta         Compare two posture records by SHA-256 hash

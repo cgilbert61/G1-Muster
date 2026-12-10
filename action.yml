@@ -1,0 +1,116 @@
+name: 'G1 Muster Post-Quantum Posture Scan & Gate'
+description: 'Declared-scope post-quantum cryptography scanner, CycloneDX 1.6 CBOM, SARIF 2.1.0, OSCAL 1.1.2, and CI/CD policy gate.'
+author: 'G1163RT Security Labs'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  scope:
+    description: 'Path to YAML or JSON ScopeDeclaration file (required; own-estate-only)'
+    required: true
+  version:
+    description: 'G1 Muster release tag to download (e.g. v2.1.0)'
+    required: false
+    default: 'v2.1.0'
+  fail-on-harvestable:
+    description: 'Fail the workflow (exit 3) if any harvestable-now findings are detected'
+    required: false
+    default: 'false'
+  sarif-out:
+    description: 'Output path for SARIF 2.1.0 report (for GitHub Code Scanning upload)'
+    required: false
+    default: 'muster.sarif.json'
+  cbom-out:
+    description: 'Optional output path for CycloneDX 1.6 CBOM JSON'
+    required: false
+    default: 'muster-cbom.json'
+  oscal-out:
+    description: 'Optional output path for OSCAL 1.1.2 Assessment Results & POA&M JSON'
+    required: false
+    default: 'muster-oscal.json'
+  redact:
+    description: 'Deterministically redact internal hostnames, IPs, account IDs, and file paths in exports (true/false)'
+    required: false
+    default: 'false'
+
+outputs:
+  posture-out:
+    description: 'Path to the dual-signed estate posture DSSE record'
+    value: ${{ steps.run-muster.outputs.posture-out }}
+  sarif-out:
+    description: 'Path to the generated SARIF 2.1.0 JSON report'
+    value: ${{ steps.run-muster.outputs.sarif-out }}
+  cbom-out:
+    description: 'Path to the generated CycloneDX 1.6 CBOM JSON'
+    value: ${{ steps.run-muster.outputs.cbom-out }}
+  oscal-out:
+    description: 'Path to the generated OSCAL 1.1.2 JSON report'
+    value: ${{ steps.run-muster.outputs.oscal-out }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Download & Verify G1 Muster Release Binary
+      id: install-muster
+      shell: bash
+      env:
+        MUSTER_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        ARCH="$(uname -m)"
+        case "${ARCH}" in
+          x86_64|amd64) GOARCH="amd64" ;;
+          aarch64|arm64) GOARCH="arm64" ;;
+          *) echo "Unsupported Linux architecture: ${ARCH}" >&2; exit 1 ;;
+        esac
+        BIN_NAME="muster_${MUSTER_VERSION}_linux_${GOARCH}"
+        BASE_URL="https://github.com/cgilbert61/G1-Muster/releases/download/${MUSTER_VERSION}"
+        WORK_DIR="${RUNNER_TEMP}/g1-muster"
+        mkdir -p "${WORK_DIR}"
+        curl -fsSL "${BASE_URL}/${BIN_NAME}" -o "${WORK_DIR}/${BIN_NAME}"
+        curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "${WORK_DIR}/SHA256SUMS.txt"
+        (cd "${WORK_DIR}" && grep " ${BIN_NAME}\$" SHA256SUMS.txt | sha256sum -c -)
+        chmod +x "${WORK_DIR}/${BIN_NAME}"
+        echo "bin=${WORK_DIR}/${BIN_NAME}" >> "${GITHUB_OUTPUT}"
+
+    - name: Run G1 Muster Scan, Exports & Policy Gate
+      id: run-muster
+      shell: bash
+      env:
+        MUSTER_BIN: ${{ steps.install-muster.outputs.bin }}
+        MUSTER_SCOPE: ${{ inputs.scope }}
+        MUSTER_SARIF: ${{ inputs.sarif-out }}
+        MUSTER_CBOM: ${{ inputs.cbom-out }}
+        MUSTER_OSCAL: ${{ inputs.oscal-out }}
+        MUSTER_REDACT: ${{ inputs.redact }}
+        MUSTER_FAIL_HARVESTABLE: ${{ inputs.fail-on-harvestable }}
+      run: |
+        set -euo pipefail
+        KEY_FILE="${RUNNER_TEMP}/g1-muster/ci-ephemeral-keys.json"
+        POSTURE_OUT="muster-posture.dsse.json"
+
+        "${MUSTER_BIN}" scan --scope "${MUSTER_SCOPE}" --key "${KEY_FILE}" --out "${POSTURE_OUT}"
+        echo "posture-out=${POSTURE_OUT}" >> "${GITHUB_OUTPUT}"
+
+        REDACT_FLAG=()
+        if [ "${MUSTER_REDACT}" = "true" ]; then
+          REDACT_FLAG=(--redact)
+        fi
+
+        if [ -n "${MUSTER_SARIF}" ]; then
+          "${MUSTER_BIN}" sarif --in "${POSTURE_OUT}" --out "${MUSTER_SARIF}" "${REDACT_FLAG[@]}"
+          echo "sarif-out=${MUSTER_SARIF}" >> "${GITHUB_OUTPUT}"
+        fi
+        if [ -n "${MUSTER_CBOM}" ]; then
+          "${MUSTER_BIN}" cbom --in "${POSTURE_OUT}" --out "${MUSTER_CBOM}" "${REDACT_FLAG[@]}"
+          echo "cbom-out=${MUSTER_CBOM}" >> "${GITHUB_OUTPUT}"
+        fi
+        if [ -n "${MUSTER_OSCAL}" ]; then
+          "${MUSTER_BIN}" oscal --in "${POSTURE_OUT}" --out "${MUSTER_OSCAL}" "${REDACT_FLAG[@]}"
+          echo "oscal-out=${MUSTER_OSCAL}" >> "${GITHUB_OUTPUT}"
+        fi
+
+        if [ "${MUSTER_FAIL_HARVESTABLE}" = "true" ]; then
+          "${MUSTER_BIN}" gate --in "${POSTURE_OUT}" --max-harvestable 0
+        fi

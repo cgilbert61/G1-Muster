@@ -184,6 +184,15 @@ func (s *LocalSDK) ExportSARIF(env DSSEEnvelope) ([]byte, error) {
 	return render.RenderSARIF(p, hash)
 }
 
+// ExportOSCAL exports an OSCAL 1.1.2 Assessment Results & POA&M JSON document from a signed posture envelope.
+func (s *LocalSDK) ExportOSCAL(env DSSEEnvelope) ([]byte, error) {
+	p, hash, err := posture.DecodePosture(env)
+	if err != nil {
+		return nil, err
+	}
+	return render.RenderOSCAL(p, hash)
+}
+
 // Rollup combines multiple dual-signed per-host posture envelopes into a single fleet posture record.
 func (s *LocalSDK) Rollup(estateName string, envelopes []DSSEEnvelope, verifyInputs bool, expiry time.Duration) (*ScanResponse, error) {
 	var verifier *KeyRing

@@ -86,9 +86,13 @@ func scanLocalHost(h model.HostScope) HostScanResult {
 		}
 	}
 
-	// 2. Inspect declared config files (nginx, apache, haproxy, sshd_config, ssh_config)
+	// 2. Inspect declared config files (nginx, apache, haproxy, sshd_config, ssh_config, and data-plane configs)
 	for _, cfgPath := range configPaths {
-		data, err := os.ReadFile(cfgPath)
+		if isDataPlaneConfig(cfgPath) {
+			res.Findings = append(res.Findings, parseDataPlaneConfig(h.ID, cfgPath, opensslCap, res.OpenSSLHasMLKEM)...)
+			continue
+		}
+		data, err := model.ReadFileConfined(cfgPath)
 		if err != nil {
 			continue
 		}

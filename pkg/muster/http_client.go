@@ -85,6 +85,11 @@ func (c *HTTPClient) ExportSARIF(ctx context.Context, env DSSEEnvelope) ([]byte,
 	return c.postRaw(ctx, "/api/sarif", env)
 }
 
+// ExportOSCAL exports an OSCAL 1.1.2 Assessment Results & POA&M JSON document from a signed posture envelope.
+func (c *HTTPClient) ExportOSCAL(ctx context.Context, env DSSEEnvelope) ([]byte, error) {
+	return c.postRaw(ctx, "/api/oscal", env)
+}
+
 // Rollup combines multiple dual-signed per-host posture envelopes on the remote server.
 func (c *HTTPClient) Rollup(ctx context.Context, estateName string, envelopes []DSSEEnvelope, verifyInputs bool) (*ScanResponse, error) {
 	var out ScanResponse

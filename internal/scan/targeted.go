@@ -55,6 +55,11 @@ var knownUnixSystemSubdirs = []string{
 	filepath.Join("etc", "apache2"),
 	filepath.Join("etc", "httpd"),
 	filepath.Join("etc", "haproxy"),
+	filepath.Join("etc", "postgresql"),
+	filepath.Join("var", "lib", "postgresql"),
+	filepath.Join("etc", "mysql"),
+	filepath.Join("etc", "redis"),
+	filepath.Join("etc", "vault.d"),
 	filepath.Join("etc", "kubernetes", "pki"),
 	filepath.Join("usr", "local", "share", "ca-certificates"),
 	filepath.Join("var", "lib", "acme"),
@@ -312,6 +317,7 @@ func classifyCryptoFile(path string, d os.DirEntry, emit func(kind, path string)
 	ext := strings.ToLower(filepath.Ext(base))
 	switch {
 	case base == "sshd_config" || base == "ssh_config" ||
+		isDataPlaneConfig(path) ||
 		strings.Contains(base, "nginx") && ext == ".conf" ||
 		(strings.Contains(base, "apache") || strings.Contains(base, "httpd")) && ext == ".conf" ||
 		strings.Contains(base, "haproxy") && ext == ".cfg":

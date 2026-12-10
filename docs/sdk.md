@@ -19,7 +19,15 @@
 .\dist\muster.exe scan --scope scope.yaml --out posture.dsse.json
 .\dist\muster.exe cbom --in posture.dsse.json --out cbom.json --redact
 .\dist\muster.exe sarif --in posture.dsse.json --out muster.sarif.json --redact
+.\dist\muster.exe oscal --in posture.dsse.json --out muster-oscal.json --redact
 .\dist\muster.exe verify --in posture.dsse.json --pub muster-pub.json
+```
+
+### Paired-Key Artifact Sign & Verify (`muster sign` & `muster verify-file`)
+```powershell
+# Dual-sign any artifact or SBOM using a classical Ed25519 key + its paired .mldsa65 companion key
+.\dist\muster.exe sign --file release.tar.gz --key release.key --out release.tar.gz.dsse.json --pub-out release-pub.json
+.\dist\muster.exe verify-file --file release.tar.gz --sig release.tar.gz.dsse.json --pub release-pub.json
 ```
 
 ### CI/CD Policy Gate (`muster gate`) & At-Rest Encryption
@@ -77,4 +85,5 @@ func main() {
 client := muster.NewHTTPClient("http://127.0.0.1:8088", "your-bearer-token")
 demo, err := client.SimulatePCFastScan(context.Background())
 sarifBytes, err := client.ExportSARIF(context.Background(), demo.Envelope)
+oscalBytes, err := client.ExportOSCAL(context.Background(), demo.Envelope)
 ```

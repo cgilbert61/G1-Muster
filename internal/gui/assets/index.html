@@ -542,6 +542,7 @@
             <button class="btn secondary sm" onclick="downloadPrintableHTML()">Export Printable Auditor Report (HTML)</button>
             <button class="btn secondary sm" onclick="downloadCBOM()">Download CBOM (CycloneDX 1.6)</button>
             <button class="btn secondary sm" onclick="downloadSARIF()">Download SARIF 2.1.0</button>
+            <button class="btn secondary sm" onclick="downloadOSCAL()">Download OSCAL 1.1.2</button>
             <button class="btn secondary sm" onclick="downloadPosture()">Download Posture DSSE</button>
           </div>
         </div>
@@ -1557,6 +1558,17 @@
         triggerDownload('muster.sarif.json', JSON.stringify(sarif, null, 2));
       } catch (err) {
         alert('SARIF export failed: ' + err.message);
+      }
+    }
+
+    async function downloadOSCAL() {
+      if (!lastEnvelope) return alert('Run a scan first.');
+      try {
+        const redact = !!(document.getElementById('redactReportCheck') && document.getElementById('redactReportCheck').checked);
+        const oscal = await postJSON('/api/oscal', { envelope: lastEnvelope, redact });
+        triggerDownload('muster-oscal-1.1.2.json', JSON.stringify(oscal, null, 2));
+      } catch (err) {
+        alert('OSCAL 1.1.2 export failed: ' + err.message);
       }
     }
 

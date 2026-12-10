@@ -163,10 +163,15 @@ CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o
 # 1-command Simulated PC Fast Scan Demo (safe anywhere, zero files touched)
 .\dist\muster.exe fast-scan --demo --key muster-keys.json --out demo-pc.dsse.json
 
-# Export SARIF 2.1.0 & CycloneDX 1.6 CBOM from any signed posture (optional --redact & --encrypt-passphrase)
+# Export SARIF 2.1.0, CycloneDX 1.6 CBOM & OSCAL 1.1.2 (optional --redact & --encrypt-passphrase)
 .\dist\muster.exe sarif --in pc-posture.dsse.json --out muster.sarif.json --redact
 .\dist\muster.exe cbom --in pc-posture.dsse.json --out muster-cbom.json --redact --encrypt-passphrase "vault-pass"
+.\dist\muster.exe oscal --in pc-posture.dsse.json --out muster-oscal.json --redact
 .\dist\muster.exe decrypt --in muster-cbom.json --passphrase "vault-pass" --out muster-cbom-plain.json
+
+# Dual-sign & verify any release tarball or SBOM using keys paired via `key-pairing`
+.\dist\muster.exe sign --file release.tar.gz --key release.key --out release.tar.gz.dsse.json --pub-out release-pub.json
+.\dist\muster.exe verify-file --file release.tar.gz --sig release.tar.gz.dsse.json --pub release-pub.json
 
 # CI/CD Policy Gate (exit 0 = pass, exit 3 = policy breach; exact counts & baseline regression only)
 .\dist\muster.exe gate --in pc-posture.dsse.json --max-harvestable 0 --baseline prev-posture.dsse.json --fail-on-regression
@@ -198,6 +203,23 @@ docker run --rm \
   scan --scope /work/scope.yaml --key /out/muster-keys.json --out /out/posture.dsse.json
 ```
 
+### Option C — Reusable GitHub Action (`action.yml`) & Package Managers (Homebrew / Winget)
+
+Embed G1 Muster in any GitHub Actions workflow to scan a declared scope, export SARIF 2.1.0 / CycloneDX 1.6 CBOM / OSCAL 1.1.2, and gate PRs on `harvestable-now` findings:
+
+```yaml
+- uses: cgilbert61/G1-Muster@v2
+  with:
+    scope: .github/muster-scope.yaml
+    version: v2.1.0
+    fail-on-harvestable: 'true'
+    redact: 'true'
+```
+
+Package manager templates wired to official GitHub Release binaries and `SHA256SUMS.txt`:
+- **Homebrew (macOS / Linux):** `brew install --formula packaging/homebrew/muster.rb` ([packaging/homebrew/muster.rb](packaging/homebrew/muster.rb))
+- **Winget (Windows):** `winget install --manifest packaging/winget/G1163RT.Muster.yaml` ([packaging/winget/G1163RT.Muster.yaml](packaging/winget/G1163RT.Muster.yaml))
+
 ### Standalone Go SDK (`github.com/cgilbert61/G1-Muster/pkg/muster`)
 See [docs/sdk.md](docs/sdk.md) for complete in-process and remote HTTP client examples:
 
@@ -220,7 +242,7 @@ G1 Muster supports scanning mixed **Windows, Linux, macOS, container, and cloud*
 |---|---|---|---|
 | **1. Central Live Probing & Cloud APIs** | Any Linux/Windows server port + AWS, Azure, GCP | Probes live TLS 1.3 (`X25519MLKEM768`) / SSH (`mlkem768x25519-sha256`) handshakes and leaf cert chains over the network + read-only cloud control-plane APIs — **zero OS credentials needed**. | Immediate estate-wide baseline from any operator seat (Windows, Linux, or Docker). |
 | **2. Agentless Remote SSH** | Remote Linux hosts & Windows Server 2019/2022/2025 (with OpenSSH) | Connects over SSH using the operator's declared `ssh_user` + `ssh_key_path` (`hosts[].address`); auto-detects OS to inspect Linux OpenSSL/OpenSSH capabilities, nginx/Apache/HAProxy TLS configs, Let's Encrypt/`/etc/ssl` certs, and SSH keys — or Windows Server `Cert:\LocalMachine` & `CurrentUser` stores + `sshd_config`. | Centrally managed Linux and Windows SSH server fleets. |
-| **3. Distributed Single-Binary Run + `muster rollup` (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI** (inspecting PEM/DER, kubeconfig, PKCS#12, Java Keystore `.jks`/`cacerts`, and OS cert stores), then combine all signed per-host postures via CLI **`muster rollup`** or the **GUI Tab 1 Drag-and-Drop Fleet Rollup** card (verifies every host's Ed25519 + ML-DSA-65 signature before rollup). | High-security, Federal/DoD, and air-gapped estates. |
+| **3. Distributed Single-Binary Run + `muster rollup` (Zero Central Credentials)** | Windows Servers/Workstations, Linux Servers, macOS, Air-Gapped Hosts | Run the single static binary (`muster.exe fast-scan` / `muster fast-scan`) locally via **Ansible, Intune, SCCM, GPO, or CI** (inspecting PEM/DER, kubeconfig, PKCS#12, Java Keystore `.jks`/`cacerts`, backend data-plane TLS configs for **PostgreSQL, MySQL, Redis, and Vault**, and OS cert stores), then combine all signed per-host postures via CLI **`muster rollup`** or the **GUI Tab 1 Drag-and-Drop Fleet Rollup** card (verifies every host's Ed25519 + ML-DSA-65 signature before rollup). | High-security, Federal/DoD, and air-gapped estates. |
 | **4. Declared Local Docker Containers** | Local Linux containers (`containers[]`) | Uses read-only `docker cp` across standard Linux crypto paths (`/etc/ssl`, `/etc/pki`, `/etc/ssh`, `/etc/nginx`, `/var/lib/postgresql`) with no SSH daemon needed inside the container. | Containerized microservices and database/proxy stacks. |
 
 ---
@@ -273,6 +295,7 @@ http://127.0.0.1:<port>
 ├── POST /api/demo/full-loop   # Run end-to-end demo: Scan -> Apply 5 actionable fixes -> Re-Scan & Drift Delta
 ├── POST /api/cbom             # Export CycloneDX 1.6 CBOM JSON from posture envelope
 ├── POST /api/sarif            # Export SARIF 2.1.0 JSON report (harvestable-now=error, forge-later=warning, breaks-at-q=note)
+├── POST /api/oscal            # Export OSCAL 1.1.2 Assessment Results & POA&M JSON (NIST SP 800-53 SC-8, SC-12, SC-13)
 ├── POST /api/report/html      # Export standalone, zero-CDN printable HTML auditor report (supports optional redact:true & <90d expiry highlights)
 ├── POST /api/investigate      # Evaluate gaps against external dual-signed KB + Vendor-Gap Ledger
 ├── POST /api/project          # Compute dual-signed Paper Projection (is_projection: true)
