@@ -133,6 +133,23 @@ G1-Muster/
 ### Option A — Native Go Binary (GitHub Releases or `go install`)
 Download the prebuilt static binary for your OS/arch (plus the signed external KB bundle `muster-kb.dsse.json` & `muster-pub.json`, verified via `SHA256SUMS.txt` — manual download only, zero auto-fetch) from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases), or install directly with Go 1.26+:
 
+#### Windows Native GUI (Download & Run in 30 Seconds — Full Windows Certificate Store Support)
+1. Download **`muster_v2.0.2_windows_amd64.exe`**, **`muster-kb.dsse.json`**, and **`muster-pub.json`** from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) into a folder (e.g., `C:\g1-muster`).
+2. Open PowerShell in that folder and run:
+   ```powershell
+   # Verify the external dual-signed KB (optional, recommended)
+   .\muster_v2.0.2_windows_amd64.exe kb verify --kb muster-kb.dsse.json --pub muster-pub.json
+
+   # Launch the native Windows Web GUI (localhost-only, no bearer token required)
+   .\muster_v2.0.2_windows_amd64.exe gui `
+     --listen 127.0.0.1:8089 `
+     --key muster-keys.json `
+     --kb muster-kb.dsse.json `
+     --kb-pub muster-pub.json
+   ```
+3. Open **http://127.0.0.1:8089** in your browser, click **⚡ Fast Scan This PC** (with **Include Windows Certificate Store** checked), and click **Scan Estate & Generate Report**.
+
+#### CLI & Build from Source
 ```powershell
 # Install via Go
 go install github.com/cgilbert61/G1-Muster/cmd/muster@latest
@@ -146,8 +163,8 @@ CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o
 # 1-command Simulated PC Fast Scan Demo (safe anywhere, zero files touched)
 .\dist\muster.exe fast-scan --demo --key muster-keys.json --out demo-pc.dsse.json
 
-# Launch local Web GUI on localhost (no bearer token required on 127.0.0.1)
-.\dist\muster.exe gui --listen 127.0.0.1:8089 --key muster-keys.json
+# Launch local Web GUI from a source build (no bearer token required on 127.0.0.1)
+.\dist\muster.exe gui --listen 127.0.0.1:8089 --key muster-keys.json --kb muster-kb.dsse.json --kb-pub muster-pub.json
 ```
 
 ### Option B — Multi-Arch Docker (`ghcr.io/cgilbert61/g1-muster:latest`)
