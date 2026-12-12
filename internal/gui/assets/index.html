@@ -633,6 +633,14 @@
             </tbody>
           </table>
         </div>
+        <div style="margin-top:0.75rem;padding:0.65rem 0.85rem;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;font-size:0.82rem;line-height:1.5;color:var(--muted)">
+          <strong style="color:var(--text)">What this means:</strong>
+          Post-quantum certificates (ML-DSA) are much larger than classical ECDSA/RSA certificates.
+          <strong style="color:var(--text)">LATENCY-NONE</strong> fits inside one initial TCP burst (&le; 14,600 B, 0 extra round-trips).
+          <strong style="color:var(--text)">LATENCY-PLUS-ONE-RTT</strong> spills past TCP's Initial Congestion Window, adding <strong>+1 network round-trip</strong> per new TLS handshake (hybrid key exchange alone adds only +1,184 B and rarely adds an RTT).
+          <strong style="color:var(--text)">LATENCY-CHAIN-OVERSIZE</strong> (&gt; 64 KB chain) warns of potential middlebox/firewall handshake drops — trim intermediate certificates before rolling out PQC certs.
+          <em>Declared</em> rows estimate from config files without guessing ms; <em>measured</em> rows include live-probed RTT.
+        </div>
       </div>
 
       <div class="card">

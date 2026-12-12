@@ -143,6 +143,7 @@ func RenderPrintableHTML(p model.PosturePayload, postureHash string, ledger *inv
 		}
 		b.WriteString("    </tbody>\n  </table>\n")
 	}
+	b.WriteString(`  <div class="cov" style="margin-top:0.5rem"><strong>What this means:</strong> Post-quantum certificates (ML-DSA) are larger than classical ECDSA/RSA chains. <strong>LATENCY-NONE</strong> fits within one TCP Initial Congestion Window (&le; 14,600 B, 0 extra RTTs). <strong>LATENCY-PLUS-ONE-RTT</strong> exceeds ICW and adds +1 round-trip per new TLS handshake (hybrid X25519MLKEM768 key exchange alone adds +1,184 B and rarely adds an RTT). <strong>LATENCY-CHAIN-OVERSIZE</strong> (&gt; 64 KB chain) warns of potential firewall/load-balancer drops — shorten certificate chains before PQC cert rollout. <em>Declared</em> rows omit synthetic ms; <em>measured</em> rows show live-probed RTT.</div>` + "\n")
 
 	if ledger != nil && len(ledger.Groups) > 0 {
 		fmt.Fprintf(&b, `  <h2>Vendor-Gap Ledger (providers-move · KB %s)</h2>
