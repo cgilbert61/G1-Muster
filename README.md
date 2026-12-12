@@ -20,7 +20,7 @@
 G1 Muster is an open-source Go platform that an operator runs directly from their own seat to inventory classical and post-quantum cryptography across declared hosts, Windows Certificate Stores, network endpoints, and multi-cloud accounts (AWS, Azure, GCP) — emitting expiring, **dual-signed (`Ed25519 + ML-DSA-65`, FIPS 204)** DSSE posture records, CycloneDX 1.6 CBOMs, vendor-gap ledgers, and rollback-protected remediation fixes.
 
 1. **Declared-Scope Scanner, Fast Targeted PC Scan, OS Cert Stores & Containers:** Inspects local and remote Linux/Windows hosts (agentless SSH for both Linux configs/certs/keys and Windows Server `Cert:\` stores + `sshd_config`), jumps directly to known OS/user crypto directories (`scan_mode: targeted`) in ~1–3 seconds, queries native **Windows CryptoAPI stores** and **macOS Keychains**, parses embedded **kubeconfig** (`~/.kube/config`) certificates and **PKCS#12 (`.p12`/`.pfx`)** bundles, inspects explicitly declared **Docker containers** (`containers[]`), probes live TLS 1.3 (`X25519MLKEM768`) and SSH (`mlkem768x25519-sha256`) endpoints, and inventories AWS, Azure, and GCP control-plane APIs read-only.
-2. **Dual-Signed Estate Posture, Fleet Rollup, CBOM & SARIF 2.1.0:** Rolls up per-scope signed component records (or distributed per-host postures via **`muster rollup`**) by SHA-256 hash into an expiring, dual-signed (`Ed25519 + ML-DSA-65`) DSSE posture envelope with an embedded signed `CoverageStatement`, CycloneDX 1.6 CBOM export, **SARIF 2.1.0** export (`muster sarif`), and standalone **Printable HTML Auditor Report** (exact item counts per class and ordered exposure queue only — never readiness scores or grades).
+2. **Dual-Signed Estate Posture, Fleet Rollup, Handshake Latency Estimate, CBOM, SARIF & OSCAL:** Rolls up per-scope signed component records (or distributed per-host postures via **`muster rollup`**) by SHA-256 hash into an expiring, dual-signed (`Ed25519 + ML-DSA-65`) DSSE posture envelope with an embedded signed `CoverageStatement`, deterministic **Handshake Latency Estimate** (`LATENCY-NONE`, `LATENCY-PLUS-ONE-RTT`, `LATENCY-CHAIN-OVERSIZE`), CycloneDX 1.6 CBOM export, **SARIF 2.1.0** (`muster sarif`), **OSCAL 1.1.2** (`muster oscal`), and standalone **Printable HTML Auditor Report** (exact item counts per class and ordered exposure queue only — never readiness scores or grades).
 3. **External KB Investigator & Vendor-Gap Ledger:** Evaluates every non-PQC gap against an external, publisher dual-signed NIST FIPS 203/204/205 knowledge base ([docs/kb.md](docs/kb.md)) — automatically separating operator-actionable items from **Waiting on Vendor (`providers-move`)** items like OS public root stores, Git CA bundles, and public CAs into a dated, evidence-backed Vendor-Gap Ledger.
 4. **Propose-by-Default Fix Engine with Plain-English Summary, Local ML-DSA CA & Rollback:** Supports five fix classes (`hybrid-tls`, `ssh-hybrid-kex`, `key-pairing`, `local-ca` with passphrase-encrypted key + dual ML-DSA-65/Ed25519 root, and `aws-key-cert`) with a Plain-English Fix Summary card, pre-change snapshots, atomic writes, pre/post validation with automatic rollback, one-click **Re-Scan & Drift Delta**, and a one-click **▶ Full Demo Loop (Scan → Fix All → Re-Scan)**.
 5. **First-Class Plain-Language Verify Mode & Public Go SDK:** Independently verifies dual signatures (`Ed25519 + ML-DSA-65`), expiry/currency, and signed coverage boundaries in plain language from the CLI, embedded Web GUI, or public Go SDK (`github.com/cgilbert61/G1-Muster/pkg/muster`).
@@ -36,8 +36,8 @@ G1 Muster is an open-source Go platform that an operator runs directly from thei
   <img src="docs/assets/gui_configure_scan.png" alt="G1 Muster Configure and Scan Tab" width="920" />
 </p>
 
-### 2. Report & Exposure Queue (Search/Filter Pills, Waiting on Vendor Triage & Exports)
-> Every scan produces exact counts per class (`pqc`, `hybrid`, `classical-only`, `unknown`), an actionable-first Exposure Queue with live search & filter pills (`All`, `harvestable-now`, `forge-later`, `breaks-at-q`, `classical-only`, `hybrid`), automatic **Waiting on Vendor** triage for OS root stores and public CA bundles, and one-click exports for **Printable HTML Auditor Report**, **CycloneDX 1.6 CBOM**, **SARIF 2.1.0**, and **Posture DSSE**.
+### 2. Report, Exposure Queue & Handshake Latency Estimate (Search/Filter Pills, Waiting on Vendor & Exports)
+> Every scan produces exact counts per class (`pqc`, `hybrid`, `classical-only`, `unknown`), an actionable-first Exposure Queue with live search & filter pills (`All`, `harvestable-now`, `forge-later`, `breaks-at-q`, `classical-only`, `hybrid`, `Expiring <30d`, `Expiring <90d`), a dedicated **Handshake Latency Estimate** card (`LATENCY-NONE`, `LATENCY-PLUS-ONE-RTT`, `LATENCY-CHAIN-OVERSIZE` with a plain-English **"What this means"** explainer), automatic **Waiting on Vendor** triage for OS root stores and public CA bundles, and one-click exports for **Printable HTML Auditor Report**, **CycloneDX 1.6 CBOM**, **SARIF 2.1.0**, **OSCAL 1.1.2**, and **Posture DSSE**.
 
 <p align="center">
   <img src="docs/assets/gui_report_exposure.png" alt="G1 Muster Report and Exposure Queue Tab" width="920" />
@@ -66,15 +66,15 @@ G1-Muster/
 ├── cmd/muster/              # Single static binary CLI & embedded GUI entrypoint
 ├── pkg/muster/              # Public Go SDK (in-process LocalSDK + remote HTTPClient + tests)
 ├── internal/
-│   ├── cli/                 # CLI subcommands (scan, fast-scan, posture, cbom, delta, verify, investigate, ledger, project, fix, gui, keygen, kb)
-│   ├── scan/                # Declared-scope engine, targeted known-locations scanner, Windows CryptoAPI cert store, TLS/SSH prober, simulated PC demo
+│   ├── cli/                 # CLI subcommands (scan, fast-scan, rollup, posture, cbom, sarif, oscal, sign, verify-file, gate, decrypt, delta, verify, investigate, ledger, project, fix, gui, keygen, kb)
+│   ├── scan/                # Declared-scope engine, targeted scanner, OS cert stores, JKS/PKCS#12/kubeconfig, data-plane TLS configs, TLS/SSH prober, deterministic latency calculator, simulated PC demo
 │   ├── cloud/               # Unified read-only cloud.Provider interface (aws/, azure/, gcp/)
 │   ├── crypto/              # RFC 8785 JCS canonicalization and dual-signed DSSE (Ed25519 + ML-DSA-65 FIPS 204)
 │   ├── posture/             # Per-scope component records, estate rollup, hash-chaining, and verification
 │   ├── investigate/         # External KB evaluator and Vendor-Gap Ledger generator
 │   ├── fix/                 # Propose/apply engine with snapshots, validation, rollback, projections, and demo handlers
 │   ├── kb/                  # Dual-signed external knowledge base loader & verifier
-│   ├── render/              # Human, JSON, Delta, Verify, and CycloneDX 1.6 CBOM renderers
+│   ├── render/              # Human, JSON, Delta, Verify, Printable HTML, CycloneDX 1.6 CBOM, SARIF 2.1.0, and OSCAL 1.1.2 renderers
 │   ├── gui/                 # Embedded local web GUI server and static assets (CLI parity)
 │   ├── model/               # Canonical domain types and signed payload contracts
 │   └── fixtures/            # Deterministic mock estate fixtures for offline testing
@@ -88,6 +88,8 @@ G1-Muster/
 │   └── fedsecops_summary.json # Machine-readable executed verification gates
 ├── tests/                   # End-to-end acceptance test suite
 ├── .github/workflows/       # CI (ci.yml) and dual binary + multi-arch GHCR Release (release.yml)
+├── action.yml               # Reusable GitHub Action (uses: cgilbert61/G1-Muster@v2)
+├── packaging/               # Homebrew formula (muster.rb) & Winget manifest template (G1163RT.Muster.yaml)
 ├── Dockerfile               # Multi-arch FROM scratch container build (linux/amd64, linux/arm64)
 ├── docker-compose.yml       # Core and demo Docker Compose profiles
 ├── install.bat / install.sh # One-click Windows and Linux/macOS Docker installers
@@ -106,6 +108,7 @@ G1-Muster/
 | `networks[]` | `NetworkScope` | Explicit CIDRs and `tls`/`ssh` endpoint targets (wildcards rejected). |
 | `clouds[]` | `CloudScope` | Explicit `aws`, `azure`, or `gcp` accounts, regions, and storage buckets. |
 | `never_declared[]` | `[]string` | Explicitly out-of-scope assets attested inside the signed coverage statement. |
+| `icw_bytes` / `mldsa_parameter_set` | `int` / `string` | Optional overrides for Handshake Latency Estimate (default `14600` B ICW, `ML-DSA-65`; also overridable via `--icw-bytes` / `--mldsa-param-set`). |
 
 ### `PosturePayload` & `CoverageStatement` (Dual-Signed DSSE)
 | Field | Type | Description |
@@ -114,6 +117,7 @@ G1-Muster/
 | `issued_at` / `expires_at` | `RFC 3339` | Mandatory validity window (default 30 days). |
 | `counts` | `ClassCounts` | Exact counts: `pqc`, `hybrid`, `classical_only`, `unknown` (never scores/grades). |
 | `exposure_counts` | `ExposureCounts` | Exact counts: `harvestable_now`, `forge_later`, `breaks_at_q`. |
+| `latency_counts` | `LatencyCounts` | Exact TLS handshake latency counts: `latency_none`, `latency_plus_one_rtt`, `latency_chain_oversize` (no scores/grades). |
 | `coverage_statement` | `CoverageStatement` | Attests `scanned`, `declared_but_not_reached`, `never_declared`, `scan_mode`, `targeted_paths`, `cert_stores_scanned`, `skipped_dirs`, `regions_scanned`. |
 | `components[]` | `ComponentRef` | SHA-256 hash links to each signed per-scope component record. |
 
@@ -134,14 +138,14 @@ G1-Muster/
 Download the prebuilt static binary for your OS/arch (plus the signed external KB bundle `muster-kb.dsse.json` & `muster-pub.json`, verified via `SHA256SUMS.txt` — manual download only, zero auto-fetch) from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases), or install directly with Go 1.26+:
 
 #### Windows Native GUI (Download & Run in 30 Seconds — Full Windows Certificate Store Support)
-1. Download **`muster_v2.0.4_windows_amd64.exe`**, **`muster-kb.dsse.json`**, and **`muster-pub.json`** from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) into a folder (e.g., `C:\g1-muster`).
+1. Download **`muster_v2.1.1_windows_amd64.exe`**, **`muster-kb.dsse.json`**, and **`muster-pub.json`** from [GitHub Releases](https://github.com/cgilbert61/G1-Muster/releases) into a folder (e.g., `C:\g1-muster`).
 2. Open PowerShell in that folder and run:
    ```powershell
    # Verify the external dual-signed KB (optional, recommended)
-   .\muster_v2.0.4_windows_amd64.exe kb verify --kb muster-kb.dsse.json --pub muster-pub.json
+   .\muster_v2.1.1_windows_amd64.exe kb verify --kb muster-kb.dsse.json --pub muster-pub.json
 
    # Launch the native Windows Web GUI (localhost-only, no bearer token required)
-   .\muster_v2.0.4_windows_amd64.exe gui `
+   .\muster_v2.1.1_windows_amd64.exe gui `
      --listen 127.0.0.1:8089 `
      --key muster-keys.json `
      --kb muster-kb.dsse.json `
@@ -211,7 +215,7 @@ Embed G1 Muster in any GitHub Actions workflow to scan a declared scope, export 
 - uses: cgilbert61/G1-Muster@v2
   with:
     scope: .github/muster-scope.yaml
-    version: v2.1.0
+    version: v2.1.1
     fail-on-harvestable: 'true'
     redact: 'true'
 ```
