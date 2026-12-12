@@ -84,6 +84,7 @@ func BuildEstatePosture(kr *crypto.KeyRing, scanOut *scan.EstateScanOutput, expi
 			Disagreements:  c.Disagreements,
 			Counts:         c.Counts,
 			ExposureCounts: c.ExposureCounts,
+			LatencyCounts:  c.LatencyCounts,
 		}
 		if compPayload.Findings == nil {
 			compPayload.Findings = []model.Finding{}
@@ -124,6 +125,7 @@ func BuildEstatePosture(kr *crypto.KeyRing, scanOut *scan.EstateScanOutput, expi
 		Disagreements:  scanOut.Disagreements,
 		Counts:         scanOut.Counts,
 		ExposureCounts: scanOut.ExposureCounts,
+		LatencyCounts:  scanOut.LatencyCounts,
 		PrivilegeNote:  "Scan mode: read-only mounts and read-only cloud inventory; zero estate modifications.",
 	}
 	env, hash, err := kr.SignStructDual(model.PayloadTypePosture, posturePayload)

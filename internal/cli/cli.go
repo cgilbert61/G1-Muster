@@ -27,7 +27,7 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.1.0"
+const Version = "2.1.1"
 
 func writeOutputFile(path string, data []byte, encryptPassphrase string) error {
 	out := data
@@ -218,6 +218,8 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	compDir := fs.String("components-dir", "", "optional directory to write per-scope component records")
 	expiryDays := fs.Int("expiry-days", 30, "posture validity period in days")
+	icwBytes := fs.Int("icw-bytes", 0, "optional Initial Congestion Window override in bytes (default 14600 = 10 * 1460 B MSS)")
+	mldsaSet := fs.String("mldsa-param-set", "", "optional target ML-DSA parameter set for handshake latency estimate (ML-DSA-44, ML-DSA-65, ML-DSA-87)")
 	format := fs.String("format", "human", "output format: human or json")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -230,6 +232,12 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "scope error: %v\n", err)
 		return 1
+	}
+	if *icwBytes > 0 {
+		scope.ICWBytes = *icwBytes
+	}
+	if strings.TrimSpace(*mldsaSet) != "" {
+		scope.MLDSAParameterSet = strings.TrimSpace(*mldsaSet)
 	}
 	kr, err := crypto.LoadOrCreateKeyFile(*keyPath)
 	if err != nil {

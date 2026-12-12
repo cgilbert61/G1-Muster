@@ -31,13 +31,19 @@ type ProbeResult struct {
 
 // ProbeEndpoint probes a declared TLS or SSH endpoint using dialFn (or default net.Dialer).
 func ProbeEndpoint(ctx context.Context, scopeID string, ep model.EndpointTarget, dialFn DialFunc) ProbeResult {
+	return ProbeEndpointWithLatency(ctx, scopeID, ep, dialFn, LatencyOptions{})
+}
+
+// ProbeEndpointWithLatency probes a declared TLS or SSH endpoint and attaches a deterministic
+// measured PQC handshake latency estimate using the observed certificate chain and TCP RTT.
+func ProbeEndpointWithLatency(ctx context.Context, scopeID string, ep model.EndpointTarget, dialFn DialFunc, latOpts LatencyOptions) ProbeResult {
 	if dialFn == nil {
 		d := &net.Dialer{Timeout: 4 * time.Second}
 		dialFn = d.DialContext
 	}
 	switch ep.Protocol {
 	case "tls":
-		return probeTLS(ctx, scopeID, ep, dialFn)
+		return probeTLS(ctx, scopeID, ep, dialFn, latOpts)
 	case "ssh":
 		return probeSSH(ctx, scopeID, ep, dialFn)
 	default:
@@ -45,9 +51,11 @@ func ProbeEndpoint(ctx context.Context, scopeID string, ep model.EndpointTarget,
 	}
 }
 
-func probeTLS(ctx context.Context, scopeID string, ep model.EndpointTarget, dialFn DialFunc) ProbeResult {
+func probeTLS(ctx context.Context, scopeID string, ep model.EndpointTarget, dialFn DialFunc, latOpts LatencyOptions) ProbeResult {
 	res := ProbeResult{Target: ep}
+	dialStart := time.Now()
 	rawConn, err := dialFn(ctx, "tcp", ep.Address)
+	dialRTTMs := float64(time.Since(dialStart).Microseconds()) / 1000.0
 	if err != nil {
 		res.Reachable = false
 		res.Err = err.Error()
@@ -111,15 +119,26 @@ func probeTLS(ctx context.Context, scopeID string, ep model.EndpointTarget, dial
 		kexClass = model.ClassHybrid
 	}
 
+	var latEst *model.HandshakeLatencyEstimate
+	if len(st.PeerCertificates) > 0 {
+		latEst = EstimateHandshakeLatency(LatencyInput{
+			Basis:         "measured",
+			Certs:         CertSpecsFromX509(st.PeerCertificates),
+			MeasuredRTTMs: &dialRTTMs,
+			Options:       latOpts,
+		})
+	}
+
 	kexFinding := model.Finding{
-		ID:            fmt.Sprintf("probe-%s-kex", ep.ID),
-		ScopeID:       scopeID,
-		ScopeType:     model.ScopeTypeNetwork,
-		Target:        ep.Address,
-		Category:      "tls-endpoint",
-		Summary:       fmt.Sprintf("TLS %s endpoint negotiated %s (hybrid=%t)", tlsVersionName(st.Version), kexName, hybridNeg),
-		Class:         kexClass,
-		ExposureClass: model.ExposureHarvestableNow,
+		ID:               fmt.Sprintf("probe-%s-kex", ep.ID),
+		ScopeID:          scopeID,
+		ScopeType:        model.ScopeTypeNetwork,
+		Target:           ep.Address,
+		Category:         "tls-endpoint",
+		Summary:          fmt.Sprintf("TLS %s endpoint negotiated %s (hybrid=%t)", tlsVersionName(st.Version), kexName, hybridNeg),
+		Class:            kexClass,
+		ExposureClass:    model.ExposureHarvestableNow,
+		HandshakeLatency: latEst,
 		Evidence: model.Evidence{
 			Source:           "tls-probe",
 			Observed:         fmt.Sprintf("%s / %s", tlsVersionName(st.Version), kexName),

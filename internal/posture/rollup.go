@@ -99,6 +99,7 @@ func RollupEnvelopes(
 	}
 
 	counts, expCounts := scan.CountFindings(allFindings)
+	latCounts := scan.CountLatency(allFindings)
 	payload := model.PosturePayload{
 		SchemaVersion:  "1.0",
 		SigningProfile: crypto.SigningProfileDual,
@@ -112,6 +113,7 @@ func RollupEnvelopes(
 		Disagreements:  allDisagreements,
 		Counts:         counts,
 		ExposureCounts: expCounts,
+		LatencyCounts:  latCounts,
 		PrivilegeNote:  fmt.Sprintf("fleet-rollup: combined %d signed per-host posture records with zero central host credentials", len(envelopes)),
 	}
 

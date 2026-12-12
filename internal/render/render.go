@@ -18,18 +18,37 @@ type ReportDocument struct {
 	IssuedAt       string                      `json:"issued_at"`
 	ExpiresAt      string                      `json:"expires_at"`
 	SigningProfile string                      `json:"signing_profile"`
-	Counts         model.ClassCounts           `json:"class_counts"`
-	ExposureCounts model.ExposureCounts        `json:"exposure_counts"`
-	ExposureQueue  []model.Finding             `json:"exposure_queue"`
-	Disagreements  []model.DisagreementFinding `json:"disagreements,omitempty"`
-	Coverage       model.CoverageStatement     `json:"coverage_statement"`
-	Components     []model.ComponentRef        `json:"components"`
+	Counts           model.ClassCounts           `json:"class_counts"`
+	ExposureCounts   model.ExposureCounts        `json:"exposure_counts"`
+	LatencyCounts    model.LatencyCounts         `json:"latency_counts"`
+	ExposureQueue    []model.Finding             `json:"exposure_queue"`
+	LatencyImpacted  []model.Finding             `json:"latency_impacted,omitempty"`
+	Disagreements    []model.DisagreementFinding `json:"disagreements,omitempty"`
+	Coverage         model.CoverageStatement     `json:"coverage_statement"`
+	Components       []model.ComponentRef        `json:"components"`
 }
 
-// BuildReportDocument builds the ordered exposure queue (harvestable-now -> forge-later -> breaks-at-q).
+// BuildReportDocument builds the ordered exposure queue (harvestable-now -> forge-later -> breaks-at-q)
+// and deterministic handshake latency summary (exact counts by class + impacted endpoints).
 func BuildReportDocument(p model.PosturePayload, postureHash string) ReportDocument {
 	var harvestable, forge, breaks []model.Finding
+	var latencyImpacted []model.Finding
+	var latCounts model.LatencyCounts
 	for _, f := range p.Findings {
+		if f.HandshakeLatency != nil {
+			switch f.HandshakeLatency.RTTClass {
+			case model.LatencyPlusOneRTT:
+				latCounts.PlusOneRTT++
+			case model.LatencyNone:
+				latCounts.None++
+			}
+			if f.HandshakeLatency.ChainOversize {
+				latCounts.ChainOversize++
+			}
+			if f.HandshakeLatency.RTTClass == model.LatencyPlusOneRTT || f.HandshakeLatency.ChainOversize {
+				latencyImpacted = append(latencyImpacted, f)
+			}
+		}
 		if f.Class == model.ClassPQC {
 			continue
 		}
@@ -42,24 +61,29 @@ func BuildReportDocument(p model.PosturePayload, postureHash string) ReportDocum
 			breaks = append(breaks, f)
 		}
 	}
+	if latCounts == (model.LatencyCounts{}) {
+		latCounts = p.LatencyCounts
+	}
 	queue := make([]model.Finding, 0)
 	queue = append(queue, harvestable...)
 	queue = append(queue, forge...)
 	queue = append(queue, breaks...)
 
 	return ReportDocument{
-		RecordID:       p.RecordID,
-		PostureSHA256:  postureHash,
-		EstateName:     p.EstateName,
-		IssuedAt:       p.IssuedAt,
-		ExpiresAt:      p.ExpiresAt,
-		SigningProfile: p.SigningProfile,
-		Counts:         p.Counts,
-		ExposureCounts: p.ExposureCounts,
-		ExposureQueue:  queue,
-		Disagreements:  p.Disagreements,
-		Coverage:       p.Coverage,
-		Components:     p.Components,
+		RecordID:        p.RecordID,
+		PostureSHA256:   postureHash,
+		EstateName:      p.EstateName,
+		IssuedAt:        p.IssuedAt,
+		ExpiresAt:       p.ExpiresAt,
+		SigningProfile:  p.SigningProfile,
+		Counts:          p.Counts,
+		ExposureCounts:  p.ExposureCounts,
+		LatencyCounts:   latCounts,
+		ExposureQueue:   queue,
+		LatencyImpacted: latencyImpacted,
+		Disagreements:   p.Disagreements,
+		Coverage:        p.Coverage,
+		Components:      p.Components,
 	}
 }
 
@@ -86,6 +110,22 @@ func RenderHuman(p model.PosturePayload, postureHash string) string {
 		doc.ExposureCounts.HarvestableNow, doc.ExposureCounts.ForgeLater, doc.ExposureCounts.BreaksAtQ)
 	for _, f := range doc.ExposureQueue {
 		fmt.Fprintf(&b, "  [%s] [%s] (%s) %s — %s\n", f.ExposureClass, f.Class, f.ScopeID, f.Target, f.Summary)
+	}
+	fmt.Fprintln(&b)
+
+	fmt.Fprintf(&b, "Handshake Latency Estimate (ML-DSA Chain + X25519MLKEM768, Counts Only):\n")
+	fmt.Fprintf(&b, "  LATENCY-NONE: %d | LATENCY-PLUS-ONE-RTT: %d | LATENCY-CHAIN-OVERSIZE: %d\n",
+		doc.LatencyCounts.None, doc.LatencyCounts.PlusOneRTT, doc.LatencyCounts.ChainOversize)
+	for _, f := range doc.LatencyImpacted {
+		le := f.HandshakeLatency
+		clsStr := joinLatencyClasses(le.Classes)
+		rttNote := ""
+		if le.MeasuredRTTMs != nil && le.EstimatedAddedMs != nil {
+			rttNote = fmt.Sprintf(" | measured_rtt=%.2fms -> +%.2fms", *le.MeasuredRTTMs, *le.EstimatedAddedMs)
+		}
+		fmt.Fprintf(&b, "  [%s] %s (%s, %s): chain %d B -> %d B (flight %d B vs ICW %d B, +%d RTT, client_kex_delta=+%d B%s)\n",
+			clsStr, f.Target, le.Basis, le.ParameterSet, le.CurrentChainBytes, le.ProjectedChainBytes,
+			le.ProjectedServerFlightBytes, le.ICWBytes, le.AddedRTTs, le.ClientKeyShareDeltaBytes, rttNote)
 	}
 	fmt.Fprintln(&b)
 
@@ -202,6 +242,27 @@ func RenderCBOM(p model.PosturePayload, postureHash string) ([]byte, error) {
 		if alg == "" {
 			alg = f.Evidence.Configured
 		}
+		props := []CBOMProperty{
+			{Name: "g1:class", Value: string(f.Class)},
+			{Name: "g1:exposure_class", Value: string(f.ExposureClass)},
+			{Name: "g1:scope_id", Value: f.ScopeID},
+		}
+		if le := f.HandshakeLatency; le != nil {
+			props = append(props,
+				CBOMProperty{Name: "g1:latency_classes", Value: joinLatencyClasses(le.Classes)},
+				CBOMProperty{Name: "g1:latency_basis", Value: le.Basis},
+				CBOMProperty{Name: "g1:latency_parameter_set", Value: le.ParameterSet},
+				CBOMProperty{Name: "g1:latency_current_chain_bytes", Value: fmt.Sprintf("%d", le.CurrentChainBytes)},
+				CBOMProperty{Name: "g1:latency_projected_chain_bytes", Value: fmt.Sprintf("%d", le.ProjectedChainBytes)},
+				CBOMProperty{Name: "g1:latency_added_rtts", Value: fmt.Sprintf("%d", le.AddedRTTs)},
+			)
+			if le.MeasuredRTTMs != nil && le.EstimatedAddedMs != nil {
+				props = append(props,
+					CBOMProperty{Name: "g1:latency_measured_rtt_ms", Value: fmt.Sprintf("%.2f", *le.MeasuredRTTMs)},
+					CBOMProperty{Name: "g1:latency_estimated_added_ms", Value: fmt.Sprintf("%.2f", *le.EstimatedAddedMs)},
+				)
+			}
+		}
 		cbom.Components = append(cbom.Components, CBOMComponent{
 			BOMRef:      f.ID,
 			Type:        "cryptographic-asset",
@@ -214,11 +275,7 @@ func RenderCBOM(p model.PosturePayload, postureHash string) ([]byte, error) {
 				CertificateIssuer:   f.Evidence.Issuer,
 				CertificateNotAfter: f.Evidence.ExpiresAt,
 			},
-			Properties: []CBOMProperty{
-				{Name: "g1:class", Value: string(f.Class)},
-				{Name: "g1:exposure_class", Value: string(f.ExposureClass)},
-				{Name: "g1:scope_id", Value: f.ScopeID},
-			},
+			Properties: props,
 		})
 	}
 	return json.MarshalIndent(cbom, "", "  ")
@@ -344,4 +401,15 @@ func joinOrNone(items []string) string {
 		return "(none)"
 	}
 	return strings.Join(items, ", ")
+}
+
+func joinLatencyClasses(classes []model.LatencyClass) string {
+	if len(classes) == 0 {
+		return string(model.LatencyNone)
+	}
+	parts := make([]string, 0, len(classes))
+	for _, c := range classes {
+		parts = append(parts, string(c))
+	}
+	return strings.Join(parts, ",")
 }

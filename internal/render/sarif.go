@@ -97,6 +97,27 @@ func RenderSARIF(p model.PosturePayload, postureHash string) ([]byte, error) {
 			level = "note"
 		}
 
+		props := map[string]any{
+			"finding_id":     f.ID,
+			"scope_id":       f.ScopeID,
+			"scope_type":     f.ScopeType,
+			"crypto_class":   f.Class,
+			"exposure_class": f.ExposureClass,
+			"source":         f.Evidence.Source,
+		}
+		if le := f.HandshakeLatency; le != nil {
+			props["latency_classes"] = le.Classes
+			props["latency_basis"] = le.Basis
+			props["latency_parameter_set"] = le.ParameterSet
+			props["latency_current_chain_bytes"] = le.CurrentChainBytes
+			props["latency_projected_chain_bytes"] = le.ProjectedChainBytes
+			props["latency_added_rtts"] = le.AddedRTTs
+			if le.MeasuredRTTMs != nil && le.EstimatedAddedMs != nil {
+				props["latency_measured_rtt_ms"] = *le.MeasuredRTTMs
+				props["latency_estimated_added_ms"] = *le.EstimatedAddedMs
+			}
+		}
+
 		results = append(results, sarifResult{
 			RuleID:  ruleID,
 			Level:   level,
@@ -106,14 +127,7 @@ func RenderSARIF(p model.PosturePayload, postureHash string) ([]byte, error) {
 					ArtifactLocation: sarifArtifactLocation{URI: f.Target},
 				},
 			}},
-			Properties: map[string]any{
-				"finding_id":     f.ID,
-				"scope_id":       f.ScopeID,
-				"scope_type":     f.ScopeType,
-				"crypto_class":   f.Class,
-				"exposure_class": f.ExposureClass,
-				"source":         f.Evidence.Source,
-			},
+			Properties: props,
 		})
 	}
 
@@ -151,6 +165,7 @@ func RenderSARIF(p model.PosturePayload, postureHash string) ([]byte, error) {
 				"signing_profile": p.SigningProfile,
 				"class_counts":    p.Counts,
 				"exposure_counts": p.ExposureCounts,
+				"latency_counts":  p.LatencyCounts,
 			},
 		}},
 	}

@@ -609,6 +609,32 @@
         </div>
       </div>
 
+      <div class="card" id="latencyCard">
+        <h2>Handshake Latency Estimate (ML-DSA Chain + X25519MLKEM768)</h2>
+        <div class="hint" style="margin-bottom:0.6rem">Deterministic offline projection from observed or declared TLS certificate chains against Initial Congestion Window (default 14,600 B) and 64 KB oversize limit. Counts and classes only — no latency scores.</div>
+        <div class="counts" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0.75rem">
+          <div class="count-box c-pqc"><span>LATENCY-NONE</span><strong id="cntLatNone">0</strong></div>
+          <div class="count-box c-classical"><span>LATENCY-PLUS-ONE-RTT</span><strong id="cntLatPlusOne">0</strong></div>
+          <div class="count-box c-unknown"><span>LATENCY-CHAIN-OVERSIZE</span><strong id="cntLatOversize">0</strong></div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Latency Class(es)</th>
+                <th>Target</th>
+                <th>Basis / Set</th>
+                <th>Chain Bytes (Current → Projected)</th>
+                <th>Added RTTs &amp; Measured RTT</th>
+              </tr>
+            </thead>
+            <tbody id="latencyTableBody">
+              <tr><td colspan="5" class="hint">No TLS endpoints exceeding ICW or 64 KB chain limit.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="card">
         <h2>Signed Coverage Statement</h2>
         <pre id="coverageOut">No posture record loaded.</pre>
@@ -1327,6 +1353,34 @@
         return (expRank[a.exposure_class] ?? 3) - (expRank[b.exposure_class] ?? 3);
       });
       renderFilteredExposureQueue();
+
+      const lc = r.latency_counts || {};
+      document.getElementById('cntLatNone').textContent = lc.latency_none || 0;
+      document.getElementById('cntLatPlusOne').textContent = lc.latency_plus_one_rtt || 0;
+      document.getElementById('cntLatOversize').textContent = lc.latency_chain_oversize || 0;
+      const latBody = document.getElementById('latencyTableBody');
+      const latItems = r.latency_impacted || [];
+      latBody.innerHTML = '';
+      if (latItems.length === 0) {
+        latBody.innerHTML = '<tr><td colspan="5" class="hint">No TLS endpoints exceeding ICW or 64 KB chain limit.</td></tr>';
+      } else {
+        latItems.forEach(item => {
+          const le = item.handshake_latency || {};
+          const clsList = (le.classes || []).map(c => `<span class="tag ${c === 'LATENCY-CHAIN-OVERSIZE' ? 't-forge' : 't-harvest'}">${escapeHTML(c)}</span>`).join(' ');
+          let rttText = `+${le.added_rtts || 0} RTT (flight ${le.projected_server_flight_bytes || 0} B vs ICW ${le.icw_bytes || 14600} B)`;
+          if (typeof le.measured_rtt_ms === 'number' && typeof le.estimated_added_ms === 'number') {
+            rttText += ` · measured ${le.measured_rtt_ms.toFixed(2)} ms → +${le.estimated_added_ms.toFixed(2)} ms`;
+          }
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${clsList}</td>
+            <td><code>${escapeHTML(item.target)}</code></td>
+            <td><code>${escapeHTML(le.basis || 'declared')}</code> · <code>${escapeHTML(le.parameter_set || 'ML-DSA-65')}</code></td>
+            <td>${le.current_chain_bytes || 0} B → <strong>${le.projected_chain_bytes || 0} B</strong> <span class="hint">(+${le.client_key_share_delta_bytes || 1184} B client KEX)</span></td>
+            <td>${escapeHTML(rttText)}</td>`;
+          latBody.appendChild(tr);
+        });
+      }
 
       document.getElementById('coverageOut').textContent = JSON.stringify({
         coverage_statement: r.coverage_statement,

@@ -32,6 +32,44 @@ const (
 	ExposureBreaksAtQ      ExposureClass = "breaks-at-q"
 )
 
+// LatencyClass categorizes the deterministic post-quantum TLS handshake size/RTT impact.
+type LatencyClass string
+
+const (
+	LatencyNone          LatencyClass = "LATENCY-NONE"
+	LatencyPlusOneRTT    LatencyClass = "LATENCY-PLUS-ONE-RTT"
+	LatencyChainOversize LatencyClass = "LATENCY-CHAIN-OVERSIZE"
+)
+
+// HandshakeLatencyEstimate captures a deterministic, offline estimate of TLS handshake
+// byte growth and RTT impact under post-quantum ML-DSA certificate chains and hybrid X25519MLKEM768.
+type HandshakeLatencyEstimate struct {
+	Basis                      string         `json:"basis"`                                // "measured" or "declared"
+	ParameterSet               string         `json:"parameter_set"`                        // "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"
+	ChainDepth                 int            `json:"chain_depth"`                          // certificates in chain
+	CurrentChainBytes          int            `json:"current_chain_bytes"`                  // sum of raw DER cert bytes
+	ProjectedChainBytes        int            `json:"projected_chain_bytes"`                // projected cert chain bytes under target ML-DSA parameter set
+	ClientKeyShareDeltaBytes   int            `json:"client_key_share_delta_bytes"`         // +1184 B for hybrid X25519MLKEM768 client key share
+	ServerKeyShareBytes        int            `json:"server_key_share_bytes"`               // 1120 B for hybrid X25519MLKEM768 server key share
+	HandshakeOverheadBytes     int            `json:"handshake_overhead_bytes"`             // deterministic TLS 1.3 server flight framing overhead
+	ProjectedServerFlightBytes int            `json:"projected_server_flight_bytes"`        // projected_chain_bytes + server_key_share_bytes + handshake_overhead_bytes
+	ICWBytes                   int            `json:"icw_bytes"`                            // Initial Congestion Window (default 14600 B = 10 * 1460 B MSS)
+	AddedRTTs                  int            `json:"added_rtts"`                           // 0 or 1 (primary latency metric)
+	RTTClass                   LatencyClass   `json:"rtt_class"`                            // LATENCY-NONE or LATENCY-PLUS-ONE-RTT
+	Classes                    []LatencyClass `json:"classes"`                              // [RTTClass], plus LATENCY-CHAIN-OVERSIZE if projected_chain_bytes > 65536
+	ChainOversize              bool           `json:"chain_oversize"`                       // true if projected_chain_bytes > 65536 B (64 KB)
+	MeasuredRTTMs              *float64       `json:"measured_rtt_ms,omitempty"`            // present ONLY when live-probed
+	EstimatedAddedMs           *float64       `json:"estimated_added_ms,omitempty"`         // present ONLY when MeasuredRTTMs != nil (added_rtts * measured_rtt_ms)
+}
+
+// LatencyCounts tracks exact TLS endpoint/config counts by handshake latency class.
+// No scores, grades, or averages — exact counts only.
+type LatencyCounts struct {
+	None          int `json:"latency_none"`
+	PlusOneRTT    int `json:"latency_plus_one_rtt"`
+	ChainOversize int `json:"latency_chain_oversize"`
+}
+
 // Verdict categorizes the remediation investigation result for a gap.
 type Verdict string
 
@@ -91,9 +129,11 @@ type ScopeDeclaration struct {
 	DeclaredAt string           `json:"declared_at,omitempty" yaml:"declared_at,omitempty"`
 	Hosts      []HostScope      `json:"hosts,omitempty" yaml:"hosts,omitempty"`
 	Networks   []NetworkScope   `json:"networks,omitempty" yaml:"networks,omitempty"`
-	Clouds     []CloudScope     `json:"clouds,omitempty" yaml:"clouds,omitempty"`
-	Containers []ContainerScope `json:"containers,omitempty" yaml:"containers,omitempty"`
-	Unscoped   []string         `json:"never_declared,omitempty" yaml:"never_declared,omitempty"`
+	Clouds            []CloudScope     `json:"clouds,omitempty" yaml:"clouds,omitempty"`
+	Containers        []ContainerScope `json:"containers,omitempty" yaml:"containers,omitempty"`
+	Unscoped          []string         `json:"never_declared,omitempty" yaml:"never_declared,omitempty"`
+	ICWBytes          int              `json:"icw_bytes,omitempty" yaml:"icw_bytes,omitempty"`                     // Initial Congestion Window in bytes (default 14600)
+	MLDSAParameterSet string           `json:"mldsa_parameter_set,omitempty" yaml:"mldsa_parameter_set,omitempty"` // "ML-DSA-44", "ML-DSA-65" (default), or "ML-DSA-87"
 }
 
 // HostScope declares a single Linux host for agentless SSH or local on-host inspection.
@@ -166,15 +206,16 @@ type Evidence struct {
 
 // Finding represents one inventoried or probed cryptographic item.
 type Finding struct {
-	ID            string        `json:"id"`
-	ScopeID       string        `json:"scope_id"`
-	ScopeType     ScopeType     `json:"scope_type"`
-	Target        string        `json:"target"`
-	Category      string        `json:"category"` // "tls-endpoint", "ssh-endpoint", "tls-config", "sshd-config", "certificate", "signing-key", "kms-key", "acm-cert", "tls-termination"
-	Summary       string        `json:"summary"`
-	Class         CryptoClass   `json:"class"`
-	ExposureClass ExposureClass `json:"exposure_class,omitempty"` // present whenever Class != ClassPQC
-	Evidence      Evidence      `json:"evidence"`
+	ID               string                    `json:"id"`
+	ScopeID          string                    `json:"scope_id"`
+	ScopeType        ScopeType                 `json:"scope_type"`
+	Target           string                    `json:"target"`
+	Category         string                    `json:"category"` // "tls-endpoint", "ssh-endpoint", "tls-config", "sshd-config", "certificate", "signing-key", "kms-key", "acm-cert", "tls-termination"
+	Summary          string                    `json:"summary"`
+	Class            CryptoClass               `json:"class"`
+	ExposureClass    ExposureClass             `json:"exposure_class,omitempty"` // present whenever Class != ClassPQC
+	Evidence         Evidence                  `json:"evidence"`
+	HandshakeLatency *HandshakeLatencyEstimate `json:"handshake_latency,omitempty"`
 }
 
 // DisagreementFinding records a divergence between as-configured and as-observed pictures.
@@ -217,6 +258,7 @@ type ComponentPayload struct {
 	Disagreements  []DisagreementFinding `json:"disagreements,omitempty"`
 	Counts         ClassCounts           `json:"counts"`
 	ExposureCounts ExposureCounts        `json:"exposure_counts"`
+	LatencyCounts  LatencyCounts         `json:"latency_counts,omitempty"`
 }
 
 // ComponentRef links an estate posture record to a signed component record by SHA-256 hash.
@@ -255,6 +297,7 @@ type PosturePayload struct {
 	Disagreements  []DisagreementFinding `json:"disagreements,omitempty"`
 	Counts         ClassCounts           `json:"counts"`
 	ExposureCounts ExposureCounts        `json:"exposure_counts"`
+	LatencyCounts  LatencyCounts         `json:"latency_counts,omitempty"`
 	PrivilegeNote  string                `json:"privilege_posture,omitempty"`
 }
 

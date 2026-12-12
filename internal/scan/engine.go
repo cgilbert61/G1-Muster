@@ -18,6 +18,7 @@ type EstateScanOutput struct {
 	Coverage       model.CoverageStatement
 	Counts         model.ClassCounts
 	ExposureCounts model.ExposureCounts
+	LatencyCounts  model.LatencyCounts
 }
 
 // ScopeScanResult holds the raw findings and reachability for one declared scope (host, network, or cloud).
@@ -30,6 +31,7 @@ type ScopeScanResult struct {
 	Disagreements  []model.DisagreementFinding
 	Counts         model.ClassCounts
 	ExposureCounts model.ExposureCounts
+	LatencyCounts  model.LatencyCounts
 }
 
 // Engine executes declared-only estate scans and reconciles as-configured vs as-observed pictures.
@@ -67,10 +69,15 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 
 	configuredByResource := make(map[string]cloud.ConfiguredEndpoint)
 	observedByLinked := make(map[string]ProbeResult)
+	latOpts := LatencyOptions{
+		ParameterSet: scope.MLDSAParameterSet,
+		ICWBytes:     scope.ICWBytes,
+	}
 
 	// 1. Scan declared Linux hosts
 	for _, h := range scope.Hosts {
 		hr := ScanHost(ctx, h, e.DialFunc)
+		attachDeclaredLatencyEstimates(hr.Findings, latOpts)
 		comp := ScopeScanResult{
 			ScopeID:        h.ID,
 			ScopeType:      model.ScopeTypeHost,
@@ -79,6 +86,7 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 			Findings:       hr.Findings,
 		}
 		comp.Counts, comp.ExposureCounts = CountFindings(comp.Findings)
+		comp.LatencyCounts = CountLatency(comp.Findings)
 		out.Components = append(out.Components, comp)
 		if hr.Reachable {
 			out.Coverage.Scanned = append(out.Coverage.Scanned, "host:"+h.ID)
@@ -129,6 +137,7 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 			configuredByResource[k] = v
 		}
 		out.Coverage.RegionsScanned = append(out.Coverage.RegionsScanned, inv.RegionsScanned...)
+		attachDeclaredLatencyEstimates(inv.Findings, latOpts)
 		comp := ScopeScanResult{
 			ScopeID:   c.ID,
 			ScopeType: model.ScopeTypeCloud,
@@ -136,6 +145,7 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 			Findings:  inv.Findings,
 		}
 		comp.Counts, comp.ExposureCounts = CountFindings(comp.Findings)
+		comp.LatencyCounts = CountLatency(comp.Findings)
 		out.Components = append(out.Components, comp)
 		out.Coverage.Scanned = append(out.Coverage.Scanned, "cloud:"+c.ID)
 	}
@@ -149,7 +159,7 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 		}
 		anyReached := false
 		for _, ep := range n.Endpoints {
-			pr := ProbeEndpoint(ctx, n.ID, ep, e.DialFunc)
+			pr := ProbeEndpointWithLatency(ctx, n.ID, ep, e.DialFunc, latOpts)
 			if pr.Reachable {
 				anyReached = true
 				comp.Findings = append(comp.Findings, pr.Findings...)
@@ -162,6 +172,7 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 		}
 		comp.Reachable = anyReached
 		comp.Counts, comp.ExposureCounts = CountFindings(comp.Findings)
+		comp.LatencyCounts = CountLatency(comp.Findings)
 		out.Components = append(out.Components, comp)
 		if anyReached {
 			out.Coverage.Scanned = append(out.Coverage.Scanned, "network:"+n.ID)
@@ -173,6 +184,8 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 	// 3b. Scan explicitly declared local Docker containers (read-only docker cp of Linux crypto paths)
 	for _, ctr := range scope.Containers {
 		comp := ScanDockerContainer(ctx, ctr)
+		attachDeclaredLatencyEstimates(comp.Findings, latOpts)
+		comp.LatencyCounts = CountLatency(comp.Findings)
 		out.Components = append(out.Components, comp)
 		if comp.Reachable {
 			out.Coverage.Scanned = append(out.Coverage.Scanned, "container:"+ctr.Name)
@@ -206,7 +219,27 @@ func (e *Engine) Run(ctx context.Context, scope model.ScopeDeclaration) (*Estate
 		allFindings = append(allFindings, c.Findings...)
 	}
 	out.Counts, out.ExposureCounts = CountFindings(allFindings)
+	out.LatencyCounts = CountLatency(allFindings)
 	return out, nil
+}
+
+// attachDeclaredLatencyEstimates attaches a deterministic declared-basis PQC handshake
+// latency estimate to every inventoried TLS config or TLS termination finding that does
+// not already have a measured estimate.
+func attachDeclaredLatencyEstimates(findings []model.Finding, opts LatencyOptions) {
+	for i := range findings {
+		if findings[i].HandshakeLatency != nil {
+			continue
+		}
+		switch findings[i].Category {
+		case "tls-config", "tls-termination", "data-plane-tls":
+			findings[i].HandshakeLatency = EstimateHandshakeLatency(LatencyInput{
+				Basis:   "declared",
+				Certs:   DefaultDeclaredECDSAChain(3),
+				Options: opts,
+			})
+		}
+	}
 }
 
 // CountFindings tallies exact item counts per cryptographic class and exposure class.

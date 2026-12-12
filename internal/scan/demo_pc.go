@@ -15,6 +15,24 @@ func SimulatePCFastScan() *EstateScanOutput {
 	expLong := now.Add(1200 * 24 * time.Hour).Format(time.RFC3339)
 	hybridFalse := false
 	hybridTrue := true
+	apiRTT := 24.5
+	legacyRTT := 42.0
+
+	// Compute all demo handshake latency estimates through the production calculator (never hardcoded).
+	nginxLatency := EstimateHandshakeLatency(LatencyInput{
+		Basis: "declared",
+		Certs: DefaultDeclaredECDSAChain(2),
+	})
+	apiGatewayLatency := EstimateHandshakeLatency(LatencyInput{
+		Basis:         "measured",
+		Certs:         DefaultDeclaredECDSAChain(3),
+		MeasuredRTTMs: &apiRTT,
+	})
+	legacyPortalLatency := EstimateHandshakeLatency(LatencyInput{
+		Basis:         "measured",
+		Certs:         DefaultDeclaredECDSAChain(12),
+		MeasuredRTTMs: &legacyRTT,
+	})
 
 	findings := []model.Finding{
 		{
@@ -38,14 +56,15 @@ func SimulatePCFastScan() *EstateScanOutput {
 			},
 		},
 		{
-			ID:            "demo-pc-nginx-tls",
-			ScopeID:       "demo-windows-pc",
-			ScopeType:     model.ScopeTypeHost,
-			Target:        `C:\nginx\conf\nginx.conf`,
-			Category:      "tls-config",
-			Summary:       "[DEMO] Local nginx reverse proxy TLS config offers classical X25519 only (hybrid_kex=false)",
-			Class:         model.ClassClassicalOnly,
-			ExposureClass: model.ExposureHarvestableNow,
+			ID:               "demo-pc-nginx-tls",
+			ScopeID:          "demo-windows-pc",
+			ScopeType:        model.ScopeTypeHost,
+			Target:           `C:\nginx\conf\nginx.conf`,
+			Category:         "tls-config",
+			Summary:          "[DEMO] Local nginx reverse proxy TLS config offers classical X25519 only (hybrid_kex=false)",
+			Class:            model.ClassClassicalOnly,
+			ExposureClass:    model.ExposureHarvestableNow,
+			HandshakeLatency: nginxLatency,
 			Evidence: model.Evidence{
 				Source:          "host-config",
 				Configured:      "ssl_ecdh_curve X25519:prime256v1;",
@@ -56,6 +75,46 @@ func SimulatePCFastScan() *EstateScanOutput {
 					"server_stack":          "nginx",
 					"simulated_demo":        "true",
 				},
+			},
+		},
+		{
+			ID:               "demo-pc-tls-api-gateway",
+			ScopeID:          "demo-windows-pc",
+			ScopeType:        model.ScopeTypeNetwork,
+			Target:           "api.demo-estate.internal:443",
+			Category:         "tls-endpoint",
+			Summary:          "[DEMO] TLS 1.3 endpoint api.demo-estate.internal:443 negotiated X25519 (3-cert ECDSA chain, measured RTT 24.5ms)",
+			Class:            model.ClassClassicalOnly,
+			ExposureClass:    model.ExposureHarvestableNow,
+			HandshakeLatency: apiGatewayLatency,
+			Evidence: model.Evidence{
+				Source:           "tls-probe",
+				Observed:         "TLS 1.3 / X25519",
+				KEXGroup:         "X25519",
+				HybridOffered:    &hybridFalse,
+				HybridNegotiated: &hybridFalse,
+				MinTLSVersion:    "TLS 1.3",
+				Details:          map[string]string{"simulated_demo": "true"},
+			},
+		},
+		{
+			ID:               "demo-pc-tls-legacy-portal",
+			ScopeID:          "demo-windows-pc",
+			ScopeType:        model.ScopeTypeNetwork,
+			Target:           "legacy-portal.demo-estate.internal:443",
+			Category:         "tls-endpoint",
+			Summary:          "[DEMO] TLS 1.3 endpoint legacy-portal.demo-estate.internal:443 negotiated X25519 (12-cert deep chain, measured RTT 42.0ms)",
+			Class:            model.ClassClassicalOnly,
+			ExposureClass:    model.ExposureHarvestableNow,
+			HandshakeLatency: legacyPortalLatency,
+			Evidence: model.Evidence{
+				Source:           "tls-probe",
+				Observed:         "TLS 1.3 / X25519",
+				KEXGroup:         "X25519",
+				HybridOffered:    &hybridFalse,
+				HybridNegotiated: &hybridFalse,
+				MinTLSVersion:    "TLS 1.3",
+				Details:          map[string]string{"simulated_demo": "true"},
 			},
 		},
 		{
@@ -192,6 +251,7 @@ func SimulatePCFastScan() *EstateScanOutput {
 	}
 
 	cc, ec := CountFindings(findings)
+	lc := CountLatency(findings)
 	comp := ScopeScanResult{
 		ScopeID:        "demo-windows-pc",
 		ScopeType:      model.ScopeTypeHost,
@@ -199,6 +259,7 @@ func SimulatePCFastScan() *EstateScanOutput {
 		Findings:       findings,
 		Counts:         cc,
 		ExposureCounts: ec,
+		LatencyCounts:  lc,
 	}
 
 	return &EstateScanOutput{
@@ -225,17 +286,36 @@ func SimulatePCFastScan() *EstateScanOutput {
 		},
 		Counts:         cc,
 		ExposureCounts: ec,
+		LatencyCounts:  lc,
 	}
 }
 
 // SimulatePCFastScanAfterFixes returns the post-remediation state of SimulatePCFastScan
-// after all 5 operator-actionable items have been remediated (leaving only the 2 public
+// after all operator-actionable items have been remediated (leaving only the 2 public
 // CA root certificates as classical-only / providers-move).
 func SimulatePCFastScanAfterFixes() *EstateScanOutput {
 	now := time.Now().UTC()
 	expSoon := now.Add(90 * 24 * time.Hour).Format(time.RFC3339)
 	expLong := now.Add(1200 * 24 * time.Hour).Format(time.RFC3339)
 	hybridTrue := true
+	apiRTT := 24.5
+	legacyRTT := 42.0
+
+	// Compute all post-fix demo handshake latency estimates via the production calculator (never hardcoded).
+	nginxLatency := EstimateHandshakeLatency(LatencyInput{
+		Basis: "declared",
+		Certs: DefaultDeclaredECDSAChain(2),
+	})
+	apiGatewayLatency := EstimateHandshakeLatency(LatencyInput{
+		Basis:         "measured",
+		Certs:         DefaultDeclaredECDSAChain(3),
+		MeasuredRTTMs: &apiRTT,
+	})
+	legacyPortalLatency := EstimateHandshakeLatency(LatencyInput{
+		Basis:         "measured",
+		Certs:         DefaultDeclaredECDSAChain(12),
+		MeasuredRTTMs: &legacyRTT,
+	})
 
 	findings := []model.Finding{
 		{
@@ -272,20 +352,61 @@ func SimulatePCFastScanAfterFixes() *EstateScanOutput {
 			},
 		},
 		{
-			ID:            "demo-pc-nginx-tls",
-			ScopeID:       "demo-windows-pc",
-			ScopeType:     model.ScopeTypeHost,
-			Target:        `C:\nginx\conf\nginx.conf`,
-			Category:      "tls-config",
-			Summary:       "[DEMO] Local nginx reverse proxy TLS config offers X25519MLKEM768 (hybrid_kex=true)",
-			Class:         model.ClassHybrid,
-			ExposureClass: model.ExposureHarvestableNow,
+			ID:               "demo-pc-nginx-tls",
+			ScopeID:          "demo-windows-pc",
+			ScopeType:        model.ScopeTypeHost,
+			Target:           `C:\nginx\conf\nginx.conf`,
+			Category:         "tls-config",
+			Summary:          "[DEMO] Local nginx reverse proxy TLS config offers X25519MLKEM768 (hybrid_kex=true)",
+			Class:            model.ClassHybrid,
+			ExposureClass:    model.ExposureHarvestableNow,
+			HandshakeLatency: nginxLatency,
 			Evidence: model.Evidence{
 				Source:          "host-config",
 				Configured:      "ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;",
 				HybridOffered:   &hybridTrue,
 				StackCapability: "X25519MLKEM768 supported (OpenSSL 3.5+)",
 				Details:         map[string]string{"openssl_mlkem_capable": "true", "server_stack": "nginx", "simulated_demo": "true"},
+			},
+		},
+		{
+			ID:               "demo-pc-tls-api-gateway",
+			ScopeID:          "demo-windows-pc",
+			ScopeType:        model.ScopeTypeNetwork,
+			Target:           "api.demo-estate.internal:443",
+			Category:         "tls-endpoint",
+			Summary:          "[DEMO] TLS 1.3 endpoint api.demo-estate.internal:443 negotiated X25519MLKEM768 (3-cert ECDSA chain, measured RTT 24.5ms)",
+			Class:            model.ClassHybrid,
+			ExposureClass:    model.ExposureHarvestableNow,
+			HandshakeLatency: apiGatewayLatency,
+			Evidence: model.Evidence{
+				Source:           "tls-probe",
+				Observed:         "TLS 1.3 / X25519MLKEM768",
+				KEXGroup:         "X25519MLKEM768",
+				HybridOffered:    &hybridTrue,
+				HybridNegotiated: &hybridTrue,
+				MinTLSVersion:    "TLS 1.3",
+				Details:          map[string]string{"simulated_demo": "true"},
+			},
+		},
+		{
+			ID:               "demo-pc-tls-legacy-portal",
+			ScopeID:          "demo-windows-pc",
+			ScopeType:        model.ScopeTypeNetwork,
+			Target:           "legacy-portal.demo-estate.internal:443",
+			Category:         "tls-endpoint",
+			Summary:          "[DEMO] TLS 1.3 endpoint legacy-portal.demo-estate.internal:443 negotiated X25519MLKEM768 (12-cert deep chain, measured RTT 42.0ms)",
+			Class:            model.ClassHybrid,
+			ExposureClass:    model.ExposureHarvestableNow,
+			HandshakeLatency: legacyPortalLatency,
+			Evidence: model.Evidence{
+				Source:           "tls-probe",
+				Observed:         "TLS 1.3 / X25519MLKEM768",
+				KEXGroup:         "X25519MLKEM768",
+				HybridOffered:    &hybridTrue,
+				HybridNegotiated: &hybridTrue,
+				MinTLSVersion:    "TLS 1.3",
+				Details:          map[string]string{"simulated_demo": "true"},
 			},
 		},
 		{
@@ -409,6 +530,7 @@ func SimulatePCFastScanAfterFixes() *EstateScanOutput {
 	}
 
 	cc, ec := CountFindings(findings)
+	lc := CountLatency(findings)
 	comp := ScopeScanResult{
 		ScopeID:        "demo-windows-pc",
 		ScopeType:      model.ScopeTypeHost,
@@ -416,6 +538,7 @@ func SimulatePCFastScanAfterFixes() *EstateScanOutput {
 		Findings:       findings,
 		Counts:         cc,
 		ExposureCounts: ec,
+		LatencyCounts:  lc,
 	}
 	return &EstateScanOutput{
 		EstateName: "demo-windows-pc-fast-scan",
@@ -442,5 +565,6 @@ func SimulatePCFastScanAfterFixes() *EstateScanOutput {
 		},
 		Counts:         cc,
 		ExposureCounts: ec,
+		LatencyCounts:  lc,
 	}
 }

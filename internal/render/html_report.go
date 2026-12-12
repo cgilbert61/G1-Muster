@@ -119,6 +119,31 @@ func RenderPrintableHTML(p model.PosturePayload, postureHash string, ledger *inv
 	}
 	b.WriteString("    </tbody>\n  </table>\n")
 
+	fmt.Fprintf(&b, `  <h2>Handshake Latency Estimate (ML-DSA Chain + X25519MLKEM768)</h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+    <div class="card"><div class="lbl">LATENCY-NONE</div><div class="num c-pqc">%d</div></div>
+    <div class="card"><div class="lbl">LATENCY-PLUS-ONE-RTT</div><div class="num c-cls">%d</div></div>
+    <div class="card"><div class="lbl">LATENCY-CHAIN-OVERSIZE (&gt;64 KB)</div><div class="num c-unk">%d</div></div>
+  </div>
+`, doc.LatencyCounts.None, doc.LatencyCounts.PlusOneRTT, doc.LatencyCounts.ChainOversize)
+	if len(doc.LatencyImpacted) > 0 {
+		b.WriteString(`  <table>
+    <thead><tr><th>Classes</th><th>Target</th><th>Basis / Set</th><th>Chain Bytes (Current → Projected)</th><th>Added RTTs / Measured RTT</th></tr></thead>
+    <tbody>
+`)
+		for _, f := range doc.LatencyImpacted {
+			le := f.HandshakeLatency
+			rttDetail := fmt.Sprintf("+%d RTT (flight %d B vs ICW %d B)", le.AddedRTTs, le.ProjectedServerFlightBytes, le.ICWBytes)
+			if le.MeasuredRTTMs != nil && le.EstimatedAddedMs != nil {
+				rttDetail += fmt.Sprintf(" · measured %.2f ms → +%.2f ms", *le.MeasuredRTTMs, *le.EstimatedAddedMs)
+			}
+			fmt.Fprintf(&b, `      <tr><td><span class="pill p-harvest">%s</span></td><td><code>%s</code></td><td>%s · %s</td><td>%d B → <strong>%d B</strong> (+%d B client KEX)</td><td>%s</td></tr>`+"\n",
+				e(joinLatencyClasses(le.Classes)), e(f.Target), e(le.Basis), e(le.ParameterSet),
+				le.CurrentChainBytes, le.ProjectedChainBytes, le.ClientKeyShareDeltaBytes, e(rttDetail))
+		}
+		b.WriteString("    </tbody>\n  </table>\n")
+	}
+
 	if ledger != nil && len(ledger.Groups) > 0 {
 		fmt.Fprintf(&b, `  <h2>Vendor-Gap Ledger (providers-move · KB %s)</h2>
   <table>
