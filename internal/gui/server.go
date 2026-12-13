@@ -90,27 +90,34 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		})
 	})
 
-	// Discover valid live synthetic estates once at GUI launch (fail silently when absent).
-	discoveredEstates := cfg.Estates
-	if discoveredEstates == nil {
-		var dialFn scan.DialFunc
-		if cfg.ScanEngine != nil {
-			dialFn = cfg.ScanEngine.DialFunc
+	// Helper to get current valid live synthetic estates (uses cfg.Estates override in tests,
+	// or discovers fresh from ~/.g1/estates/*.json so newly started estates appear without restart).
+	getEstates := func(ctx context.Context) (map[string]scan.EstateDescriptor, []scan.PublicEstateSummary) {
+		list := cfg.Estates
+		if list == nil {
+			var dialFn scan.DialFunc
+			if cfg.ScanEngine != nil {
+				dialFn = cfg.ScanEngine.DialFunc
+			}
+			list = scan.DiscoverEstates(ctx, dialFn)
 		}
-		discoveredEstates = scan.DiscoverEstates(context.Background(), dialFn)
+		byID := make(map[string]scan.EstateDescriptor, len(list))
+		pub := make([]scan.PublicEstateSummary, 0, len(list))
+		for _, est := range list {
+			byID[est.EstateID] = est
+			pub = append(pub, est.ToPublicSummary())
+		}
+		return byID, pub
 	}
-	estatesByID := make(map[string]scan.EstateDescriptor, len(discoveredEstates))
-	publicEstates := make([]scan.PublicEstateSummary, 0, len(discoveredEstates))
-	for _, est := range discoveredEstates {
-		estatesByID[est.EstateID] = est
-		publicEstates = append(publicEstates, est.ToPublicSummary())
-	}
+	// Run initial discovery once at GUI launch.
+	_, _ = getEstates(context.Background())
 
 	mux.HandleFunc("/api/estates", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeErr(w, http.StatusMethodNotAllowed, "GET required")
 			return
 		}
+		_, publicEstates := getEstates(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
 			"estates": publicEstates,
 		})
@@ -414,12 +421,13 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			}
 			reqEstateID = strings.TrimSpace(reqEstateID)
 			if reqEstateID != "" {
+				estatesByID, _ := getEstates(r.Context())
 				est, ok := estatesByID[reqEstateID]
 				if !ok {
 					writeErr(w, http.StatusBadRequest, fmt.Sprintf("synthetic estate %q not found or not live", reqEstateID))
 					return
 				}
-				loaded, lErr := scan.LoadScope(est.ScopePath)
+				loaded, lErr := scan.LoadEstateScope(est)
 				if lErr != nil {
 					writeErr(w, http.StatusInternalServerError, fmt.Sprintf("load estate scope: %v", lErr))
 					return

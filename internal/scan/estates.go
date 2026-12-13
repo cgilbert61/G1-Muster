@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,24 +62,106 @@ func FormatDetectedLine(e EstateDescriptor) string {
 	return fmt.Sprintf("Estate detected: %s — %s/%s, seed %s", e.EstateID, e.Size, e.Industry, e.SeedLabel)
 }
 
-// EstatesDir resolves the descriptor directory: MUSTER_ESTATES_DIR if set, otherwise ~/.g1/estates.
+// EstatesDir resolves the descriptor directory: MUSTER_ESTATES_DIR if set,
+// otherwise ~/.g1/estates (falling back to /pc-home/.g1/estates inside Docker containers).
 func EstatesDir() string {
 	if env := strings.TrimSpace(os.Getenv("MUSTER_ESTATES_DIR")); env != "" {
 		return filepath.Clean(env)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return ""
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		cand := filepath.Join(home, ".g1", "estates")
+		if info, sErr := os.Stat(cand); sErr == nil && info.IsDir() {
+			return cand
+		}
 	}
-	return filepath.Join(home, ".g1", "estates")
+	// Docker container fallback when the operator mounted their home folder at /pc-home.
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat("/pc-home/.g1/estates"); err == nil && info.IsDir() {
+			return "/pc-home/.g1/estates"
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".g1", "estates")
+	}
+	return ""
 }
 
-// forbiddenTruthKeys are keys that must never appear in an estate descriptor.
+// remapHostPathForContainer maps Windows host home paths (e.g. C:/Users/<user>/...)
+// to /pc-home/... when Muster runs inside a Linux Docker container with /pc-home mounted.
+func remapHostPathForContainer(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || runtime.GOOS == "windows" {
+		return filepath.Clean(p)
+	}
+	if _, err := os.Stat(p); err == nil {
+		return filepath.Clean(p)
+	}
+	slash := strings.ReplaceAll(p, `\`, "/")
+	// Match "<Drive>:/Users/<username>/<rest>"
+	if len(slash) >= 10 && slash[1] == ':' && strings.HasPrefix(strings.ToLower(slash[2:]), "/users/") {
+		rest := slash[9:] // after "C:/Users/"
+		if idx := strings.Index(rest, "/"); idx >= 0 {
+			mapped := "/pc-home" + rest[idx:]
+			if _, err := os.Stat(mapped); err == nil {
+				return filepath.Clean(mapped)
+			}
+		}
+	}
+	return filepath.Clean(p)
+}
+
+// remapEndpointForContainer returns candidate dial addresses, trying host.docker.internal
+// as a fallback when running in Linux Docker against host-bound 127.0.0.1 ports.
+func remapEndpointForContainer(addr string) []string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return nil
+	}
+	out := []string{addr}
+	if runtime.GOOS != "windows" {
+		if host, port, err := net.SplitHostPort(addr); err == nil && (host == "127.0.0.1" || host == "localhost") {
+			out = append(out, net.JoinHostPort("host.docker.internal", port))
+		}
+	}
+	return out
+}
+
+// LoadEstateScope loads a discovered estate's scope.json and transparently remaps
+// Windows host paths and loopback endpoints when running inside a Linux Docker container.
+func LoadEstateScope(desc EstateDescriptor) (model.ScopeDeclaration, error) {
+	scope, err := LoadScope(remapHostPathForContainer(desc.ScopePath))
+	if err != nil {
+		return model.ScopeDeclaration{}, err
+	}
+	if runtime.GOOS != "windows" {
+		for i := range scope.Hosts {
+			if scope.Hosts[i].LocalRoot != "" {
+				scope.Hosts[i].LocalRoot = remapHostPathForContainer(scope.Hosts[i].LocalRoot)
+			}
+		}
+		for i := range scope.Networks {
+			for j := range scope.Networks[i].Endpoints {
+				addr := scope.Networks[i].Endpoints[j].Address
+				if host, port, err := net.SplitHostPort(addr); err == nil && (host == "127.0.0.1" || host == "localhost") {
+					// Prefer host.docker.internal when running in a Linux container if reachable
+					hdi := net.JoinHostPort("host.docker.internal", port)
+					if c, dErr := net.DialTimeout("tcp", hdi, 200*time.Millisecond); dErr == nil {
+						_ = c.Close()
+						scope.Networks[i].Endpoints[j].Address = hdi
+					}
+				}
+			}
+		}
+	}
+	return scope, nil
+}
+
+// forbiddenTruthKeys are embedded truth data keys that must never appear in an estate descriptor.
+// Note: path-only grader pointers like "truth_path" are ignored and never read by Muster.
 var forbiddenTruthKeys = map[string]bool{
 	"truth":             true,
 	"ground_truth":      true,
 	"truth_data":        true,
-	"truth_path":        true,
 	"truth_manifest":    true,
 	"expected_findings": true,
 	"expected_counts":   true,
@@ -185,6 +268,9 @@ func parseAndValidateDescriptor(raw []byte) (EstateDescriptor, bool) {
 	}
 	seedLabel, ok := strField("seed_label")
 	if !ok {
+		seedLabel, ok = strField("seed")
+	}
+	if !ok {
 		return EstateDescriptor{}, false
 	}
 	estateDir, ok := strField("estate_dir")
@@ -222,8 +308,11 @@ func parseAndValidateDescriptor(raw []byte) (EstateDescriptor, bool) {
 		return EstateDescriptor{}, false
 	}
 
-	// at_profile may be a JSON string or JSON []string.
+	// at_profile (or Estate Factory's "profiles") may be a JSON string or JSON []string.
 	atRaw, ok := rawMap["at_profile"]
+	if !ok {
+		atRaw, ok = rawMap["profiles"]
+	}
 	if !ok {
 		return EstateDescriptor{}, false
 	}
@@ -260,8 +349,8 @@ func parseAndValidateDescriptor(raw []byte) (EstateDescriptor, bool) {
 		Industry:          industry,
 		SeedLabel:         seedLabel,
 		Epoch:             epoch,
-		EstateDir:         filepath.Clean(estateDir),
-		ScopePath:         filepath.Clean(scopePath),
+		EstateDir:         remapHostPathForContainer(estateDir),
+		ScopePath:         remapHostPathForContainer(scopePath),
 		AtProfile:         atProfile,
 		UpAt:              upAt,
 		LivenessEndpoints: liveness,
@@ -291,10 +380,11 @@ func verifyEstateFilesAndLiveness(ctx context.Context, desc EstateDescriptor, di
 	var endpoints []string
 	seen := make(map[string]bool)
 	addEP := func(addr string) {
-		addr = strings.TrimSpace(addr)
-		if addr != "" && !seen[addr] {
-			seen[addr] = true
-			endpoints = append(endpoints, addr)
+		for _, cand := range remapEndpointForContainer(addr) {
+			if cand != "" && !seen[cand] {
+				seen[cand] = true
+				endpoints = append(endpoints, cand)
+			}
 		}
 	}
 	for _, ep := range desc.LivenessEndpoints {

@@ -242,17 +242,17 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	}
 
 	resolvedScopePath := strings.TrimSpace(*scopePath)
+	var selectedEstate *scan.EstateDescriptor
 	if hasEstate {
 		wantID := strings.TrimSpace(*estateID)
-		found := false
-		for _, est := range discovered {
-			if est.EstateID == wantID {
-				resolvedScopePath = est.ScopePath
-				found = true
+		for i := range discovered {
+			if discovered[i].EstateID == wantID {
+				selectedEstate = &discovered[i]
+				resolvedScopePath = discovered[i].ScopePath
 				break
 			}
 		}
-		if !found {
+		if selectedEstate == nil {
 			fmt.Fprintf(stderr, "estate %q not found or live tier is not reachable\n", wantID)
 			return 1
 		}
@@ -265,7 +265,13 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	scope, err := scan.LoadScope(resolvedScopePath)
+	var scope model.ScopeDeclaration
+	var err error
+	if selectedEstate != nil {
+		scope, err = scan.LoadEstateScope(*selectedEstate)
+	} else {
+		scope, err = scan.LoadScope(resolvedScopePath)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "scope error: %v\n", err)
 		return 1

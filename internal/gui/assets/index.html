@@ -328,8 +328,14 @@
             <input id="authTokenInput" type="password" placeholder="Paste gui-token.txt value here" oninput="saveToken()" />
           </div>
           <div>
-            <label for="estateName">Estate Name</label>
-            <input id="estateName" type="text" value="my-estate" oninput="syncScopePreview()" />
+            <label for="estateSelector">Estate Name / Detected Synthetic Estate</label>
+            <div class="row" style="gap:0.4rem;margin-bottom:0.35rem">
+              <select id="estateSelector" style="flex:1" onchange="onEstateSelectorChange()">
+                <option value="">my-estate (Custom / Local Scan)</option>
+              </select>
+              <button class="btn secondary sm" type="button" title="Refresh detected estates from ~/.g1/estates" onclick="loadDetectedEstates()">↻</button>
+            </div>
+            <input id="estateName" type="text" value="my-estate" oninput="onEstateNameTyped()" />
           </div>
         </div>
         <label for="neverDeclared">Never Declared / Explicitly Out-of-Scope Notes (comma-separated)</label>
@@ -1311,6 +1317,24 @@
     }
 
     async function launchPointAndShootScan() {
+      const selEl = document.getElementById('estateSelector');
+      const selectedSynthetic = selEl ? selEl.value.trim() : '';
+      if (selectedSynthetic) {
+        setStatus(`Scanning detected synthetic estate ${selectedSynthetic} via server-resolved scope.json...`, '');
+        try {
+          const res = await postJSON('/api/scan', { estate_id: selectedSynthetic });
+          lastEnvelope = res.envelope;
+          lastPostureHash = res.posture_sha256;
+          lastDemoMode = false;
+          setQueueFilter('all');
+          renderReport(res);
+          setStatus(`Synthetic Estate ${selectedSynthetic} scan complete. Dual-signed posture SHA-256: ${res.posture_sha256}`, 'ok');
+          switchTab('report', document.querySelectorAll('.tab-btn')[1]);
+        } catch (err) {
+          setStatus('Synthetic estate scan error: ' + err.message, 'err');
+        }
+        return;
+      }
       setStatus('Running declared scan...', '');
       try {
         const scope = JSON.parse(document.getElementById('scopeInput').value);
@@ -1928,15 +1952,52 @@
 
     let lastSyntheticEstateID = '';
 
+    function onEstateSelectorChange() {
+      const sel = document.getElementById('estateSelector');
+      const inp = document.getElementById('estateName');
+      if (!sel || !inp) return;
+      if (sel.value) {
+        inp.value = sel.value;
+        document.querySelectorAll('input[name="detectedEstateChoice"]').forEach(r => {
+          r.checked = (r.value === sel.value);
+        });
+      } else {
+        inp.value = 'my-estate';
+      }
+      syncScopePreview();
+    }
+
+    function onEstateNameTyped() {
+      const sel = document.getElementById('estateSelector');
+      if (sel && sel.value && sel.value !== document.getElementById('estateName').value.trim()) {
+        sel.value = '';
+      }
+      syncScopePreview();
+    }
+
     async function loadDetectedEstates() {
       const card = document.getElementById('detectedEstatesCard');
       const list = document.getElementById('detectedEstatesList');
+      const sel = document.getElementById('estateSelector');
       if (!card || !list) return;
       try {
         const res = await fetch('/api/estates', { headers: authHeaders() });
         if (!res.ok) return;
         const data = await res.json();
         const estates = Array.isArray(data.estates) ? data.estates : [];
+        if (sel) {
+          const prev = sel.value;
+          sel.innerHTML = '<option value="">my-estate (Custom / Local Scan)</option>';
+          estates.forEach(est => {
+            const opt = document.createElement('option');
+            opt.value = est.estate_id;
+            opt.textContent = `Synthetic Estate: ${est.estate_id} (${est.size}/${est.industry}, seed ${est.seed_label})`;
+            sel.appendChild(opt);
+          });
+          if (prev && estates.some(e => e.estate_id === prev)) {
+            sel.value = prev;
+          }
+        }
         if (estates.length === 0) {
           card.style.display = 'none';
           return;
@@ -1946,7 +2007,7 @@
           const lbl = document.createElement('label');
           lbl.style.cssText = 'display:flex;align-items:center;gap:0.55rem;padding:0.45rem 0.65rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);margin:0;cursor:pointer;color:var(--text);font-weight:500';
           const checkedAttr = estates.length === 1 ? 'checked' : '';
-          lbl.innerHTML = `<input type="radio" name="detectedEstateChoice" value="${escapeHTML(est.estate_id)}" ${checkedAttr} /> <span><strong>${escapeHTML(est.estate_id)}</strong> — ${escapeHTML(est.size)}/${escapeHTML(est.industry)}, seed <code>${escapeHTML(est.seed_label)}</code> <span class="hint">(epoch ${escapeHTML(est.epoch)})</span></span>`;
+          lbl.innerHTML = `<input type="radio" name="detectedEstateChoice" value="${escapeHTML(est.estate_id)}" ${checkedAttr} onchange="if(this.checked){document.getElementById('estateSelector').value=this.value;document.getElementById('estateName').value=this.value;}" /> <span><strong>${escapeHTML(est.estate_id)}</strong> — ${escapeHTML(est.size)}/${escapeHTML(est.industry)}, seed <code>${escapeHTML(est.seed_label)}</code> <span class="hint">(epoch ${escapeHTML(est.epoch)})</span></span>`;
           list.appendChild(lbl);
         });
         card.style.display = 'block';
