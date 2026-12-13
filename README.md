@@ -25,6 +25,10 @@ G1 Muster is an open-source Go platform that an operator runs directly from thei
 4. **Propose-by-Default Fix Engine with Plain-English Summary, Local ML-DSA CA & Rollback:** Supports five fix classes (`hybrid-tls`, `ssh-hybrid-kex`, `key-pairing`, `local-ca` with passphrase-encrypted key + dual ML-DSA-65/Ed25519 root, and `aws-key-cert`) with a Plain-English Fix Summary card, pre-change snapshots, atomic writes, pre/post validation with automatic rollback, one-click **Re-Scan & Drift Delta**, and a one-click **▶ Full Demo Loop (Scan → Fix All → Re-Scan)**.
 5. **First-Class Plain-Language Verify Mode & Public Go SDK:** Independently verifies dual signatures (`Ed25519 + ML-DSA-65`), expiry/currency, and signed coverage boundaries in plain language from the CLI, embedded Web GUI, or public Go SDK (`github.com/cgilbert61/G1-Muster/pkg/muster`).
 
+> [!TIP]
+> **Test & Grade G1 Muster Locally with [G1 Estate Factory](https://github.com/cgilbert61/G1-Estate-Factory):**
+> Need a realistic local enterprise to scan without renting cloud estates? **G1 Estate Factory** generates deterministic `small` / `mid` / `fortune500` synthetic enterprises across 7 industries with live hybrid PQC TLS (`X25519MLKEM768`), OpenSSH 9.9 (`mlkem768x25519-sha256`), and stock OpenSSL/nginx (legacy TLS 1.0/1.1) containers, fixture host trees, dormant `.p12`/`.kubeconfig`/orphan-key artifacts, `linked_to` config-vs-observed divergences, Compose schedule windows, and correlated fault campaigns. G1 Muster v2.1.2+ auto-discovers running estates via `~/.g1/estates/<estate-id>.json` (`muster scan --estate <id>` or the GUI **Estate Selector** dropdown), and `estate-factory grade --verify-key` grades the resulting dual-signed `posture.dsse.json` against ground truth (`truth.json`).
+
 ---
 
 ## Visual Demonstration & Console Walkthrough
@@ -338,13 +342,6 @@ http://127.0.0.1:<port>
 | `gopkg.in/yaml.v3` | `v3.0.1` | MIT / Apache-2.0 | YAML `ScopeDeclaration` parsing |
 | CycloneDX CBOM | `1.6` | Apache-2.0 | Standard Cryptography Bill of Materials export |
 | DSSE + RFC 8785 JCS | `v1` | Apache-2.0 | Canonical dual-signed provenance envelopes |
-
-### Synthetic Estate Testing (`G1-Estate-Factory`)
-
-To test, benchmark, and grade **G1 Muster** end-to-end against realistic local enterprises without renting cloud infrastructure, use the companion **[G1 Estate Factory](https://github.com/cgilbert61/G1-Estate-Factory)** repository:
-
-- **What it provides for G1 Muster:** Deterministic `small` / `mid` / `fortune500` synthetic estates across 7 industries (`financial`, `healthcare`, `federal`, `retail`, `manufacturing`, `tech`, `generic`) with real live TLS (`X25519MLKEM768` + classical), OpenSSH 9.9 (`mlkem768x25519-sha256`), and stock OpenSSL/nginx (legacy TLS 1.0/1.1) containers, fixture host trees, dormant `.p12`/`.kubeconfig`/orphan-key artifacts, `linked_to` configured-vs-observed divergences, Compose schedule windows (`daytime` / `overnight` / `dr`), and correlated fault campaigns.
-- **Zero-edit integration (Muster v2.1.2+):** Bringing up an estate (`estate-factory up`) writes `~/.g1/estates/<estate-id>.json`, which Muster detects automatically via `muster scan --estate <estate-id>` and the Web GUI **Estate Selector** dropdown — or scan `<estate-dir>/scope.json` directly and grade the resulting dual-signed `posture.dsse.json` against `truth.json` with `estate-factory grade --verify-key`.
 
 ---
 
