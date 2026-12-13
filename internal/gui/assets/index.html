@@ -1055,6 +1055,7 @@
     function saveToken() {
       try { sessionStorage.setItem('g1-muster-token', document.getElementById('authTokenInput').value.trim()); } catch (_) {}
       loadQuickDrivePills();
+      loadDetectedEstates();
     }
 
     function switchTab(id, btn) {
@@ -1981,9 +1982,7 @@
       const sel = document.getElementById('estateSelector');
       if (!card || !list) return;
       try {
-        const res = await fetch('/api/estates', { headers: authHeaders() });
-        if (!res.ok) return;
-        const data = await res.json();
+        const data = await getJSON('/api/estates');
         const estates = Array.isArray(data.estates) ? data.estates : [];
         if (sel) {
           const prev = sel.value;
