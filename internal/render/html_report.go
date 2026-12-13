@@ -10,10 +10,21 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/model"
 )
 
+// PrintableHTMLOptions configures optional display-layer-only annotations on the HTML report.
+// These never modify model.PosturePayload or any signed DSSE schema.
+type PrintableHTMLOptions struct {
+	SyntheticEstateID string
+}
+
 // RenderPrintableHTML renders a standalone, print-to-PDF-ready light-mode HTML auditor report
 // with zero external CDN dependencies. Contains exact class counts, ordered Exposure Queue,
 // optional Vendor-Gap Ledger, and the embedded Signed Coverage Statement.
 func RenderPrintableHTML(p model.PosturePayload, postureHash string, ledger *investigate.VendorGapLedger) string {
+	return RenderPrintableHTMLWithOptions(p, postureHash, ledger, PrintableHTMLOptions{})
+}
+
+// RenderPrintableHTMLWithOptions renders the printable HTML auditor report with optional display-layer labels.
+func RenderPrintableHTMLWithOptions(p model.PosturePayload, postureHash string, ledger *investigate.VendorGapLedger, opts PrintableHTMLOptions) string {
 	doc := BuildReportDocument(p, postureHash)
 	var b strings.Builder
 
@@ -67,6 +78,10 @@ func RenderPrintableHTML(p model.PosturePayload, postureHash string, ledger *inv
     <button class="no-print" onclick="window.print()" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer">Print / Save as PDF</button>
   </div>
 `)
+
+	if strings.TrimSpace(opts.SyntheticEstateID) != "" {
+		fmt.Fprintf(&b, `  <div style="background:#eff6ff;border:1px solid #0284c7;border-radius:8px;padding:8px 14px;margin-bottom:14px;font-size:0.86rem;color:#0369a1"><strong>Synthetic Estate:</strong> <code>%s</code> &nbsp;<span style="color:#475569">(display-layer label; signed posture schema unchanged)</span></div>`+"\n", e(strings.TrimSpace(opts.SyntheticEstateID)))
+	}
 
 	fmt.Fprintf(&b, `  <div class="meta">
     <div><strong>Estate:</strong> %s &nbsp;|&nbsp; <strong>Record ID:</strong> <code>%s</code></div>

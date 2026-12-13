@@ -27,7 +27,9 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.1.1"
+const Version = "2.1.2"
+
+var discoverEstatesFn = scan.DiscoverEstates
 
 func writeOutputFile(path string, data []byte, encryptPassphrase string) error {
 	out := data
@@ -212,7 +214,8 @@ func runKB(args []string, stdout, stderr io.Writer) int {
 func runScan(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	scopePath := fs.String("scope", "", "path to YAML/JSON ScopeDeclaration (required)")
+	scopePath := fs.String("scope", "", "path to YAML/JSON ScopeDeclaration")
+	estateID := fs.String("estate", "", "discovered synthetic estate ID from ~/.g1/estates/*.json")
 	keyPath := fs.String("key", "muster-keys.json", "operator dual signing key file")
 	outPath := fs.String("out", "posture.dsse.json", "output path for estate posture record")
 	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
@@ -224,11 +227,45 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *scopePath == "" {
-		fmt.Fprintln(stderr, "scan requires --scope <file> (own estate only; no undeclared discovery)")
+
+	// Discover valid live synthetic estates once at scan start (silent when none exist).
+	discovered := discoverEstatesFn(context.Background(), nil)
+	for _, est := range discovered {
+		fmt.Fprintln(stdout, scan.FormatDetectedLine(est))
+	}
+
+	hasScope := strings.TrimSpace(*scopePath) != ""
+	hasEstate := strings.TrimSpace(*estateID) != ""
+	if hasScope && hasEstate {
+		fmt.Fprintln(stderr, "scan error: cannot specify both --scope and --estate; choose one")
 		return 2
 	}
-	scope, err := scan.LoadScope(*scopePath)
+
+	resolvedScopePath := strings.TrimSpace(*scopePath)
+	if hasEstate {
+		wantID := strings.TrimSpace(*estateID)
+		found := false
+		for _, est := range discovered {
+			if est.EstateID == wantID {
+				resolvedScopePath = est.ScopePath
+				found = true
+				break
+			}
+		}
+		if !found {
+			fmt.Fprintf(stderr, "estate %q not found or live tier is not reachable\n", wantID)
+			return 1
+		}
+	} else if !hasScope {
+		if len(discovered) > 0 {
+			fmt.Fprintln(stderr, "scan requires --scope <file> or --estate <id> (multiple or detected estates are never auto-selected)")
+		} else {
+			fmt.Fprintln(stderr, "scan requires --scope <file> (own estate only; no undeclared discovery)")
+		}
+		return 2
+	}
+
+	scope, err := scan.LoadScope(resolvedScopePath)
 	if err != nil {
 		fmt.Fprintf(stderr, "scope error: %v\n", err)
 		return 1

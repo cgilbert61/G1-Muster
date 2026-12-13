@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"context"
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
@@ -42,6 +43,7 @@ type Config struct {
 	ScanEngine  *scan.Engine
 	FixEngine   *fix.Engine
 	LoadedKB    *kb.LoadedKB
+	Estates     []scan.EstateDescriptor // optional pre-discovered estates (if nil, discovered once at launch)
 }
 
 // ValidateListenPolicy enforces the GUI exposure fence: localhost-only by default;
@@ -85,6 +87,32 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			"status":          "ok",
 			"signing_profile": crypto.SigningProfileDual,
 			"cli_parity":      true,
+		})
+	})
+
+	// Discover valid live synthetic estates once at GUI launch (fail silently when absent).
+	discoveredEstates := cfg.Estates
+	if discoveredEstates == nil {
+		var dialFn scan.DialFunc
+		if cfg.ScanEngine != nil {
+			dialFn = cfg.ScanEngine.DialFunc
+		}
+		discoveredEstates = scan.DiscoverEstates(context.Background(), dialFn)
+	}
+	estatesByID := make(map[string]scan.EstateDescriptor, len(discoveredEstates))
+	publicEstates := make([]scan.PublicEstateSummary, 0, len(discoveredEstates))
+	for _, est := range discoveredEstates {
+		estatesByID[est.EstateID] = est
+		publicEstates = append(publicEstates, est.ToPublicSummary())
+	}
+
+	mux.HandleFunc("/api/estates", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"estates": publicEstates,
 		})
 	})
 
@@ -366,6 +394,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			return
 		}
 		var scope model.ScopeDeclaration
+		var syntheticEstateID string
 		var awsCreds struct {
 			AccessKey    string `json:"access_key"`
 			SecretKey    string `json:"secret_key"`
@@ -377,25 +406,49 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		var gcpCreds struct {
 			AccessToken string `json:"access_token"`
 		}
-		if scopeRaw, wrapped := rawReq["scope"]; wrapped {
-			if err := json.Unmarshal(scopeRaw, &scope); err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
+		if estRaw, hasEst := rawReq["estate_id"]; hasEst {
+			var reqEstateID string
+			if err := json.Unmarshal(estRaw, &reqEstateID); err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid estate_id")
 				return
 			}
-			if credRaw, ok := rawReq["aws_credentials"]; ok {
-				_ = json.Unmarshal(credRaw, &awsCreds)
+			reqEstateID = strings.TrimSpace(reqEstateID)
+			if reqEstateID != "" {
+				est, ok := estatesByID[reqEstateID]
+				if !ok {
+					writeErr(w, http.StatusBadRequest, fmt.Sprintf("synthetic estate %q not found or not live", reqEstateID))
+					return
+				}
+				loaded, lErr := scan.LoadScope(est.ScopePath)
+				if lErr != nil {
+					writeErr(w, http.StatusInternalServerError, fmt.Sprintf("load estate scope: %v", lErr))
+					return
+				}
+				scope = loaded
+				syntheticEstateID = est.EstateID
 			}
-			if credRaw, ok := rawReq["azure_credentials"]; ok {
-				_ = json.Unmarshal(credRaw, &azureCreds)
-			}
-			if credRaw, ok := rawReq["gcp_credentials"]; ok {
-				_ = json.Unmarshal(credRaw, &gcpCreds)
-			}
-		} else {
-			reEncoded, _ := json.Marshal(rawReq)
-			if err := json.Unmarshal(reEncoded, &scope); err != nil {
-				writeErr(w, http.StatusBadRequest, err.Error())
-				return
+		}
+		if syntheticEstateID == "" {
+			if scopeRaw, wrapped := rawReq["scope"]; wrapped {
+				if err := json.Unmarshal(scopeRaw, &scope); err != nil {
+					writeErr(w, http.StatusBadRequest, err.Error())
+					return
+				}
+				if credRaw, ok := rawReq["aws_credentials"]; ok {
+					_ = json.Unmarshal(credRaw, &awsCreds)
+				}
+				if credRaw, ok := rawReq["azure_credentials"]; ok {
+					_ = json.Unmarshal(credRaw, &azureCreds)
+				}
+				if credRaw, ok := rawReq["gcp_credentials"]; ok {
+					_ = json.Unmarshal(credRaw, &gcpCreds)
+				}
+			} else {
+				reEncoded, _ := json.Marshal(rawReq)
+				if err := json.Unmarshal(reEncoded, &scope); err != nil {
+					writeErr(w, http.StatusBadRequest, err.Error())
+					return
+				}
 			}
 		}
 
@@ -500,12 +553,16 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respMap := map[string]any{
 			"posture_sha256": built.PostureSHA256,
 			"envelope":       built.PostureEnvelope,
 			"report":         render.BuildReportDocument(built.PosturePayload, built.PostureSHA256),
 			"human":          render.RenderHuman(built.PosturePayload, built.PostureSHA256),
-		})
+		}
+		if syntheticEstateID != "" {
+			respMap["synthetic_estate_id"] = syntheticEstateID
+		}
+		writeJSON(w, http.StatusOK, respMap)
 	})
 
 	mux.HandleFunc("/api/cbom", func(w http.ResponseWriter, r *http.Request) {
@@ -615,6 +672,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		}
 		var env crypto.DSSEEnvelope
 		redact := false
+		syntheticEstateID := ""
 		if envRaw, wrapped := rawReq["envelope"]; wrapped {
 			if err := json.Unmarshal(envRaw, &env); err != nil {
 				writeErr(w, http.StatusBadRequest, err.Error())
@@ -622,6 +680,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			}
 			if redRaw, ok := rawReq["redact"]; ok {
 				_ = json.Unmarshal(redRaw, &redact)
+			}
+			if synRaw, ok := rawReq["synthetic_estate_id"]; ok {
+				_ = json.Unmarshal(synRaw, &syntheticEstateID)
 			}
 		} else {
 			reEnc, _ := json.Marshal(rawReq)
@@ -643,7 +704,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		if redact {
 			p = render.RedactPosture(p)
 		}
-		htmlDoc := render.RenderPrintableHTML(p, hash, ledger)
+		htmlDoc := render.RenderPrintableHTMLWithOptions(p, hash, ledger, render.PrintableHTMLOptions{
+			SyntheticEstateID: syntheticEstateID,
+		})
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		writeJSON(w, http.StatusOK, map[string]string{"html": htmlDoc})
 	})

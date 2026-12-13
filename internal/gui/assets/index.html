@@ -336,6 +336,18 @@
         <input id="neverDeclared" type="text" value="corporate-workstations, third-party-saas" oninput="syncScopePreview()" />
       </div>
 
+      <div class="card" id="detectedEstatesCard" style="display:none;border-color:var(--accent)">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <div>
+            <h2 style="margin-bottom:0.2rem">Detected Synthetic Estates</h2>
+            <div class="hint" style="margin:0">Live synthetic estates discovered from <code>~/.g1/estates/*.json</code>. Select one to scan its server-resolved <code>scope.json</code> directly (never auto-selected when 2+ are live).</div>
+          </div>
+          <button class="btn sm" type="button" onclick="scanSelectedSyntheticEstate()">Scan Selected Synthetic Estate</button>
+        </div>
+        <div id="detectedEstatesList" style="margin-top:0.65rem;display:grid;gap:0.4rem"></div>
+        <div id="detectedEstateStatus" class="status-bar" style="margin-top:0.55rem"></div>
+      </div>
+
       <div class="grid-2">
         <!-- LOCAL DIRECTORY / PC PATH -->
         <div class="card">
@@ -547,6 +559,7 @@
           </div>
         </div>
 
+        <div id="syntheticEstateBanner" style="display:none;margin-top:0.65rem;padding:0.5rem 0.85rem;background:var(--badge-bg);border:1px solid var(--accent);border-radius:8px;font-size:0.85rem;color:var(--badge-text)"></div>
         <div id="reportWarning" class="status-bar" style="margin-top:0.75rem"></div>
 
         <div id="demoLoopPanel" class="card" style="display:none;margin-top:0.75rem;background:var(--surface-alt);border-color:var(--ok)">
@@ -1362,6 +1375,18 @@
       });
       renderFilteredExposureQueue();
 
+      lastSyntheticEstateID = (res && res.synthetic_estate_id) ? String(res.synthetic_estate_id) : '';
+      const synBanner = document.getElementById('syntheticEstateBanner');
+      if (synBanner) {
+        if (lastSyntheticEstateID) {
+          synBanner.innerHTML = `<strong>Synthetic Estate:</strong> <code>${escapeHTML(lastSyntheticEstateID)}</code> <span style="opacity:0.85">(display-layer label; signed posture schema unchanged)</span>`;
+          synBanner.style.display = 'block';
+        } else {
+          synBanner.style.display = 'none';
+          synBanner.innerHTML = '';
+        }
+      }
+
       const lc = r.latency_counts || {};
       document.getElementById('cntLatNone').textContent = lc.latency_none || 0;
       document.getElementById('cntLatPlusOne').textContent = lc.latency_plus_one_rtt || 0;
@@ -1437,7 +1462,11 @@
       if (!lastEnvelope) return alert('Run a scan first.');
       try {
         const redact = !!(document.getElementById('redactReportCheck') && document.getElementById('redactReportCheck').checked);
-        const res = await postJSON('/api/report/html', { envelope: lastEnvelope, redact });
+        const res = await postJSON('/api/report/html', {
+          envelope: lastEnvelope,
+          redact,
+          synthetic_estate_id: lastSyntheticEstateID || ''
+        });
         const blob = new Blob([res.html || ''], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -1896,6 +1925,64 @@
         banner.textContent = 'Re-scan / delta error: ' + err.message;
       }
     }
+
+    let lastSyntheticEstateID = '';
+
+    async function loadDetectedEstates() {
+      const card = document.getElementById('detectedEstatesCard');
+      const list = document.getElementById('detectedEstatesList');
+      if (!card || !list) return;
+      try {
+        const res = await fetch('/api/estates', { headers: authHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        const estates = Array.isArray(data.estates) ? data.estates : [];
+        if (estates.length === 0) {
+          card.style.display = 'none';
+          return;
+        }
+        list.innerHTML = '';
+        estates.forEach(est => {
+          const lbl = document.createElement('label');
+          lbl.style.cssText = 'display:flex;align-items:center;gap:0.55rem;padding:0.45rem 0.65rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt);margin:0;cursor:pointer;color:var(--text);font-weight:500';
+          const checkedAttr = estates.length === 1 ? 'checked' : '';
+          lbl.innerHTML = `<input type="radio" name="detectedEstateChoice" value="${escapeHTML(est.estate_id)}" ${checkedAttr} /> <span><strong>${escapeHTML(est.estate_id)}</strong> — ${escapeHTML(est.size)}/${escapeHTML(est.industry)}, seed <code>${escapeHTML(est.seed_label)}</code> <span class="hint">(epoch ${escapeHTML(est.epoch)})</span></span>`;
+          list.appendChild(lbl);
+        });
+        card.style.display = 'block';
+      } catch (_) {
+        card.style.display = 'none';
+      }
+    }
+
+    async function scanSelectedSyntheticEstate() {
+      const st = document.getElementById('detectedEstateStatus');
+      const sel = document.querySelector('input[name="detectedEstateChoice"]:checked');
+      if (!sel) {
+        st.className = 'status-bar show err';
+        st.textContent = 'Select a synthetic estate above before scanning.';
+        return;
+      }
+      const estateId = sel.value;
+      st.className = 'status-bar show';
+      st.textContent = `Scanning synthetic estate ${estateId} using its server-resolved scope.json...`;
+      try {
+        const res = await postJSON('/api/scan', { estate_id: estateId });
+        lastEnvelope = res.envelope;
+        lastPostureHash = res.posture_sha256;
+        lastDemoMode = false;
+        setQueueFilter('all');
+        renderReport(res);
+        st.className = 'status-bar show ok';
+        st.textContent = `Synthetic Estate ${estateId} scan complete (dual-signed SHA-256: ${res.posture_sha256}).`;
+        switchTab('report', document.querySelectorAll('.tab-btn')[1]);
+      } catch (err) {
+        st.className = 'status-bar show err';
+        st.textContent = 'Synthetic estate scan failed: ' + err.message;
+      }
+    }
+
+    loadDetectedEstates();
 
     async function verifyPosture() {
       try {

@@ -164,6 +164,9 @@ CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o
 # 1-command Fast Targeted PC Scan (+ Windows Certificate Store on Windows)
 .\dist\muster.exe fast-scan --key muster-keys.json --out pc-posture.dsse.json
 
+# Scan a discovered synthetic estate from ~/.g1/estates/*.json (never auto-selected when 2+ are live)
+.\dist\muster.exe scan --estate <estate-id> --key muster-keys.json --out estate-posture.dsse.json
+
 # 1-command Simulated PC Fast Scan Demo (safe anywhere, zero files touched)
 .\dist\muster.exe fast-scan --demo --key muster-keys.json --out demo-pc.dsse.json
 
@@ -292,6 +295,7 @@ The embedded GUI server (`internal/gui/server.go`) provides 100% CLI parity with
 http://127.0.0.1:<port>
 ├── GET  /                     # Embedded single-page Web GUI (Dark/Light mode)
 ├── GET  /api/health           # Health status, signing profile, CLI parity flag
+├── GET  /api/estates          # List validated live synthetic estates discovered from ~/.g1/estates/*.json (metadata only)
 ├── GET  /api/fs/roots         # Dynamic OS drive/root discovery + detected known crypto locations
 ├── GET  /api/fs/browse?path=  # Read-only directory & file browser for scope selection
 ├── POST /api/scan             # Run declared-scope scan -> dual-signed posture + report
