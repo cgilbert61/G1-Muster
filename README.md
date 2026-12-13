@@ -339,6 +339,13 @@ http://127.0.0.1:<port>
 | CycloneDX CBOM | `1.6` | Apache-2.0 | Standard Cryptography Bill of Materials export |
 | DSSE + RFC 8785 JCS | `v1` | Apache-2.0 | Canonical dual-signed provenance envelopes |
 
+### Synthetic Estate Testing (`G1-Estate-Factory`)
+
+To test, benchmark, and grade **G1 Muster** end-to-end against realistic local enterprises without renting cloud infrastructure, use the companion **[G1 Estate Factory](https://github.com/cgilbert61/G1-Estate-Factory)** repository:
+
+- **What it provides for G1 Muster:** Deterministic `small` / `mid` / `fortune500` synthetic estates across 7 industries (`financial`, `healthcare`, `federal`, `retail`, `manufacturing`, `tech`, `generic`) with real live TLS (`X25519MLKEM768` + classical), OpenSSH 9.9 (`mlkem768x25519-sha256`), and stock OpenSSL/nginx (legacy TLS 1.0/1.1) containers, fixture host trees, dormant `.p12`/`.kubeconfig`/orphan-key artifacts, `linked_to` configured-vs-observed divergences, Compose schedule windows (`daytime` / `overnight` / `dr`), and correlated fault campaigns.
+- **Zero-edit integration (Muster v2.1.2+):** Bringing up an estate (`estate-factory up`) writes `~/.g1/estates/<estate-id>.json`, which Muster detects automatically via `muster scan --estate <estate-id>` and the Web GUI **Estate Selector** dropdown — or scan `<estate-dir>/scope.json` directly and grade the resulting dual-signed `posture.dsse.json` against `truth.json` with `estate-factory grade --verify-key`.
+
 ---
 
 ## Federal DevSecOps, Security & Community Standards
