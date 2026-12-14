@@ -110,7 +110,7 @@ G1-Muster/
 │   └── fedsecops_summary.json # Machine-readable executed verification gates
 ├── tests/                   # End-to-end acceptance test suite
 ├── .github/workflows/       # CI (ci.yml) and dual binary + multi-arch GHCR Release (release.yml)
-├── action.yml               # Reusable GitHub Action (uses: cgilbert61/G1-Muster@v2)
+├── action.yml               # Declared-scope estate composite Action (for Repo Mode CI, use cgilbert61/G1-Muster-Action@v1)
 ├── packaging/               # Homebrew formula (muster.rb) & Winget manifest template (G1163RT.Muster.yaml)
 ├── Dockerfile               # Multi-arch FROM scratch container build (linux/amd64, linux/arm64)
 ├── docker-compose.yml       # Core and demo Docker Compose profiles
@@ -239,7 +239,7 @@ docker run --rm \
 
 ### Option C — Reusable GitHub Action (`cgilbert61/G1-Muster-Action`) & Package Managers (Homebrew / Winget)
 
-Embed G1 Muster in any GitHub Actions workflow using the thin composite Action (**`cgilbert61/G1-Muster-Action@v1`**) for Repo Mode (or `cgilbert61/G1-Muster@v2` for declared-scope estate YAML):
+Embed G1 Muster in any GitHub Actions workflow using the official GitHub Marketplace Action (**`cgilbert61/G1-Muster-Action@v1`** — [Marketplace](https://github.com/marketplace/actions/g1-muster)):
 
 ```yaml
 - uses: cgilbert61/G1-Muster-Action@v1
