@@ -1,0 +1,25 @@
+name: PQC Posture Check (G1 Muster Action)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  pqc-scan:
+    name: G1 Muster Repo Mode Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run G1 Muster Action (dogfood)
+        uses: cgilbert61/G1-Muster-Action@v1
+        with:
+          path: .
+          fail-on: none
+          muster-version: v2.2.0

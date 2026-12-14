@@ -31,6 +31,24 @@ G1 Muster is an open-source Go platform that an operator runs directly from thei
 
 ---
 
+## Run in GitHub Actions (1-Minute Setup)
+
+Add deterministic post-quantum cryptography scanning and SARIF 2.1.0 Code Scanning alerts to any repository using **[cgilbert61/G1-Muster-Action](https://github.com/cgilbert61/G1-Muster-Action)**:
+
+```yaml
+- uses: cgilbert61/G1-Muster-Action@v1
+  with:
+    path: .
+    fail-on: harvestable-now
+```
+
+- Downloads a pinned, SHA-256-verified Linux release binary of `muster` (zero telemetry, zero source-code regex guessing).
+- Uploads **SARIF 2.1.0** to GitHub Code Scanning and enforces an exact-count policy gate (`harvestable-now`, `classical-only`, or `none`).
+- Pass an optional `signing-key` secret to emit and upload an **Ed25519 + ML-DSA-65 (FIPS 204)** dual-signed DSSE posture record and **CycloneDX 1.6 CBOM** as workflow artifacts.
+- See [`.github/workflows/pqc.yml`](.github/workflows/pqc.yml) for how this repository dogfoods `cgilbert61/G1-Muster-Action@v1`.
+
+---
+
 ## Visual Demonstration & Console Walkthrough
 
 ### 1. Configure & Scan (Fast Targeted PC Scan, Simulated Demo & Full Demo Loop)
