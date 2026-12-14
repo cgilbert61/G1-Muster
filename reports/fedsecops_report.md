@@ -1,7 +1,7 @@
 # G1 Muster — Empirical Federal DevSecOps Verification Report
 
-- **Project:** G1 Muster (`v2.1.2`) — G1163RT Security Labs
-- **Generated:** `2026-12-13T18:41:00Z`
+- **Project:** G1 Muster (`v2.2.0`) — G1163RT Security Labs
+- **Generated:** `2026-12-14T01:38:00Z`
 - **Machine-Readable Summary:** [fedsecops_summary.json](fedsecops_summary.json)
 
 > [!NOTE]
@@ -12,8 +12,8 @@
 | Gate | Command / Tool | Status | Empirical Result |
 |---|---|---|---|
 | Static Analysis (`go vet`) | `go vet ./...` | **PASS** | Exit code `0`, zero warnings |
-| Unit, Estate Discovery, CLI, GUI, HTML & SDK Tests | `go test -count=1 ./internal/... ./pkg/...` | **PASS** | `13/13` test packages passed (`cli`, `cloud`, `azure`, `gcp`, `crypto`, `fix`, `fixtures`, `gui`, `investigate`, `posture`, `render`, `scan`, `pkg/muster`) |
-| Static Windows Binary | `go build -buildvcs=false -o dist/muster.exe ./cmd/muster` | **PASS** | Exit code `0` (`v2.1.2`) |
+| Unit, Repo Mode, YAML/JSON/.properties TLS, Gate & SDK Tests | `go test -count=1 ./internal/... ./pkg/...` | **PASS** | `13/13` test packages passed (`cli`, `cloud`, `azure`, `gcp`, `crypto`, `fix`, `fixtures`, `gui`, `investigate`, `posture`, `render`, `scan`, `pkg/muster`) |
+| Static Windows Binary | `go build -buildvcs=false -o dist/muster.exe ./cmd/muster` | **PASS** | Exit code `0` (`v2.2.0`) |
 | `FROM scratch` Docker Build | `docker build -t g1-muster:latest .` | **PASS** | Multi-arch-ready static binary image built cleanly (`USER 65532:65532`) |
 
 ## External Gates (Not Re-Executed in This Pass)

@@ -184,7 +184,12 @@ CGO_ENABLED=0 go build -mod=vendor -buildvcs=false -trimpath -ldflags="-s -w" -o
 .\dist\muster.exe sign --file release.tar.gz --key release.key --out release.tar.gz.dsse.json --pub-out release-pub.json
 .\dist\muster.exe verify-file --file release.tar.gz --sig release.tar.gz.dsse.json --pub release-pub.json
 
+# Scan a repository directory directly (Repo Mode: PEM/DER, PKCS#12, JKS, kubeconfig, nginx/Apache/HAProxy/SSH, YAML/JSON/.properties TLS configs)
+.\dist\muster.exe scan . --sarif-out muster.sarif.json --unsigned-sarif-only
+.\dist\muster.exe scan . --tls-target api.example.com:443 --key muster-keys.json --out repo-posture.dsse.json --sarif-out muster.sarif.json
+
 # CI/CD Policy Gate (exit 0 = pass, exit 3 = policy breach; exact counts & baseline regression only)
+.\dist\muster.exe gate --in repo-posture.dsse.json --fail-on harvestable-now
 .\dist\muster.exe gate --in pc-posture.dsse.json --max-harvestable 0 --baseline prev-posture.dsse.json --fail-on-regression
 
 # Roll up multiple signed per-host postures into one fleet posture (zero central host creds)
@@ -214,17 +219,15 @@ docker run --rm \
   scan --scope /work/scope.yaml --key /out/muster-keys.json --out /out/posture.dsse.json
 ```
 
-### Option C — Reusable GitHub Action (`action.yml`) & Package Managers (Homebrew / Winget)
+### Option C — Reusable GitHub Action (`cgilbert61/G1-Muster-Action`) & Package Managers (Homebrew / Winget)
 
-Embed G1 Muster in any GitHub Actions workflow to scan a declared scope, export SARIF 2.1.0 / CycloneDX 1.6 CBOM / OSCAL 1.1.2, and gate PRs on `harvestable-now` findings:
+Embed G1 Muster in any GitHub Actions workflow using the thin composite Action (**`cgilbert61/G1-Muster-Action@v1`**) for Repo Mode (or `cgilbert61/G1-Muster@v2` for declared-scope estate YAML):
 
 ```yaml
-- uses: cgilbert61/G1-Muster@v2
+- uses: cgilbert61/G1-Muster-Action@v1
   with:
-    scope: .github/muster-scope.yaml
-    version: v2.1.1
-    fail-on-harvestable: 'true'
-    redact: 'true'
+    path: .
+    fail-on: harvestable-now
 ```
 
 Package manager templates wired to official GitHub Release binaries and `SHA256SUMS.txt`:

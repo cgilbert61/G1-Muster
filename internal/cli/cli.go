@@ -27,9 +27,50 @@ import (
 	"github.com/cgilbert61/G1-Muster/internal/scan"
 )
 
-const Version = "2.1.2"
+const Version = "2.2.0"
 
 var discoverEstatesFn = scan.DiscoverEstates
+
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringSliceFlag) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		if t := strings.TrimSpace(part); t != "" {
+			*s = append(*s, t)
+		}
+	}
+	return nil
+}
+
+// reorderScanArgs moves any flags appearing after a positional <dir> ahead of it so
+// both `muster scan <dir> --sarif-out ...` and `muster scan --sarif-out ... <dir>` work.
+func reorderScanArgs(args []string) []string {
+	boolFlags := map[string]bool{
+		"--unsigned-sarif-only": true,
+		"-unsigned-sarif-only":  true,
+		"--help":                true,
+		"-h":                    true,
+	}
+	var flags, positionals []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			positionals = append(positionals, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			if !strings.Contains(a, "=") && !boolFlags[a] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+		} else {
+			positionals = append(positionals, a)
+		}
+	}
+	return append(flags, positionals...)
+}
 
 func writeOutputFile(path string, data []byte, encryptPassphrase string) error {
 	out := data
@@ -216,39 +257,108 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	scopePath := fs.String("scope", "", "path to YAML/JSON ScopeDeclaration")
 	estateID := fs.String("estate", "", "discovered synthetic estate ID from ~/.g1/estates/*.json")
+	var tlsTargets stringSliceFlag
+	fs.Var(&tlsTargets, "tls-target", "optional repeatable host:port TLS endpoint to probe alongside repo scan")
 	keyPath := fs.String("key", "muster-keys.json", "operator dual signing key file")
 	outPath := fs.String("out", "posture.dsse.json", "output path for estate posture record")
+	sarifOut := fs.String("sarif-out", "", "optional output path for SARIF 2.1.0 report")
+	unsignedSarifOnly := fs.Bool("unsigned-sarif-only", false, "emit SARIF 2.1.0 only without signing a DSSE posture record (for CI runs without a signing key)")
 	encPass := fs.String("encrypt-passphrase", "", "optional passphrase to encrypt the output file at rest (scrypt + AES-256-GCM)")
 	compDir := fs.String("components-dir", "", "optional directory to write per-scope component records")
 	expiryDays := fs.Int("expiry-days", 30, "posture validity period in days")
 	icwBytes := fs.Int("icw-bytes", 0, "optional Initial Congestion Window override in bytes (default 14600 = 10 * 1460 B MSS)")
 	mldsaSet := fs.String("mldsa-param-set", "", "optional target ML-DSA parameter set for handshake latency estimate (ML-DSA-44, ML-DSA-65, ML-DSA-87)")
 	format := fs.String("format", "human", "output format: human or json")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(reorderScanArgs(args)); err != nil {
 		return 2
 	}
 
-	// Discover valid live synthetic estates once at scan start (silent when none exist).
-	discovered := discoverEstatesFn(context.Background(), nil)
-	for _, est := range discovered {
-		fmt.Fprintln(stdout, scan.FormatDetectedLine(est))
-	}
+	keyExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "key" {
+			keyExplicit = true
+		}
+	})
 
+	posArgs := fs.Args()
+	if len(posArgs) > 1 {
+		fmt.Fprintf(stderr, "scan error: expected at most one positional directory target, got %d\n", len(posArgs))
+		return 2
+	}
+	hasPosDir := len(posArgs) == 1 && strings.TrimSpace(posArgs[0]) != ""
 	hasScope := strings.TrimSpace(*scopePath) != ""
 	hasEstate := strings.TrimSpace(*estateID) != ""
+
+	if hasPosDir && (hasScope || hasEstate) {
+		fmt.Fprintln(stderr, "scan error: cannot combine positional <dir> with --scope or --estate; choose one")
+		return 2
+	}
 	if hasScope && hasEstate {
 		fmt.Fprintln(stderr, "scan error: cannot specify both --scope and --estate; choose one")
 		return 2
 	}
 
-	resolvedScopePath := strings.TrimSpace(*scopePath)
-	var selectedEstate *scan.EstateDescriptor
-	if hasEstate {
+	// Discover valid live synthetic estates once at scan start (silent when none exist).
+	discovered := discoverEstatesFn(context.Background(), nil)
+	if !hasPosDir {
+		for _, est := range discovered {
+			fmt.Fprintln(stdout, scan.FormatDetectedLine(est))
+		}
+	}
+
+	var scope model.ScopeDeclaration
+	var err error
+
+	switch {
+	case hasPosDir:
+		absDir, aErr := filepath.Abs(strings.TrimSpace(posArgs[0]))
+		if aErr != nil {
+			fmt.Fprintf(stderr, "resolve repo dir: %v\n", aErr)
+			return 1
+		}
+		info, sErr := model.StatConfined(absDir)
+		if sErr != nil || !info.IsDir() {
+			fmt.Fprintf(stderr, "repo target %q is not a readable directory\n", absDir)
+			return 1
+		}
+		estateName := filepath.Base(absDir)
+		if estateName == "" || estateName == "." || estateName == string(filepath.Separator) {
+			estateName = "repo"
+		}
+		repoID := filepath.ToSlash(absDir)
+		scope = model.ScopeDeclaration{
+			EstateName: estateName,
+			DeclaredBy: "muster-repo-mode",
+			DeclaredAt: time.Now().UTC().Format(time.RFC3339),
+			Hosts: []model.HostScope{{
+				ID:        repoID,
+				LocalRoot: absDir,
+				ScanMode:  "full",
+				SkipDirs:  []string{".git", "node_modules", "vendor"},
+			}},
+			Unscoped: []string{"everything-outside:" + repoID},
+		}
+		if len(tlsTargets) > 0 {
+			var eps []model.EndpointTarget
+			for i, addr := range tlsTargets {
+				eps = append(eps, model.EndpointTarget{
+					ID:       fmt.Sprintf("tls-target-%d", i+1),
+					Address:  addr,
+					Protocol: "tls",
+				})
+			}
+			scope.Networks = []model.NetworkScope{{
+				ID:        "tls-targets",
+				Endpoints: eps,
+			}}
+		}
+
+	case hasEstate:
 		wantID := strings.TrimSpace(*estateID)
+		var selectedEstate *scan.EstateDescriptor
 		for i := range discovered {
 			if discovered[i].EstateID == wantID {
 				selectedEstate = &discovered[i]
-				resolvedScopePath = discovered[i].ScopePath
 				break
 			}
 		}
@@ -256,41 +366,87 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "estate %q not found or live tier is not reachable\n", wantID)
 			return 1
 		}
-	} else if !hasScope {
+		scope, err = scan.LoadEstateScope(*selectedEstate)
+		if err != nil {
+			fmt.Fprintf(stderr, "scope error: %v\n", err)
+			return 1
+		}
+
+	case hasScope:
+		scope, err = scan.LoadScope(strings.TrimSpace(*scopePath))
+		if err != nil {
+			fmt.Fprintf(stderr, "scope error: %v\n", err)
+			return 1
+		}
+
+	default:
 		if len(discovered) > 0 {
-			fmt.Fprintln(stderr, "scan requires --scope <file> or --estate <id> (multiple or detected estates are never auto-selected)")
+			fmt.Fprintln(stderr, "scan requires <dir>, --scope <file>, or --estate <id> (multiple or detected estates are never auto-selected)")
 		} else {
-			fmt.Fprintln(stderr, "scan requires --scope <file> (own estate only; no undeclared discovery)")
+			fmt.Fprintln(stderr, "scan requires <dir> or --scope <file> (own estate only; no undeclared discovery)")
 		}
 		return 2
 	}
 
-	var scope model.ScopeDeclaration
-	var err error
-	if selectedEstate != nil {
-		scope, err = scan.LoadEstateScope(*selectedEstate)
-	} else {
-		scope, err = scan.LoadScope(resolvedScopePath)
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "scope error: %v\n", err)
-		return 1
-	}
 	if *icwBytes > 0 {
 		scope.ICWBytes = *icwBytes
 	}
 	if strings.TrimSpace(*mldsaSet) != "" {
 		scope.MLDSAParameterSet = strings.TrimSpace(*mldsaSet)
 	}
-	kr, err := crypto.LoadOrCreateKeyFile(*keyPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "key error: %v\n", err)
-		return 1
-	}
+
 	eng := scan.NewEngine(defaultCloudProviders(), nil)
 	scanOut, err := eng.Run(context.Background(), scope)
 	if err != nil {
 		fmt.Fprintf(stderr, "scan failed: %v\n", err)
+		return 1
+	}
+
+	// Unsigned SARIF-only CI mode: no signing key required, no signed DSSE record produced.
+	if *unsignedSarifOnly || (*sarifOut != "" && !keyExplicit && hasPosDir) {
+		var allFindings []model.Finding
+		for _, c := range scanOut.Components {
+			allFindings = append(allFindings, c.Findings...)
+		}
+		if allFindings == nil {
+			allFindings = []model.Finding{}
+		}
+		now := time.Now().UTC()
+		unsignedPayload := model.PosturePayload{
+			SchemaVersion:  "1.0",
+			SigningProfile: "unsigned-sarif-only",
+			RecordID:       fmt.Sprintf("unsigned-%s-%s", scanOut.EstateName, now.Format("20060102T150405Z")),
+			EstateName:     scanOut.EstateName,
+			IssuedAt:       now.Format(time.RFC3339),
+			ExpiresAt:      now.Add(time.Duration(*expiryDays) * 24 * time.Hour).Format(time.RFC3339),
+			Coverage:       scanOut.Coverage,
+			Findings:       allFindings,
+			Disagreements:  scanOut.Disagreements,
+			Counts:         scanOut.Counts,
+			ExposureCounts: scanOut.ExposureCounts,
+			LatencyCounts:  scanOut.LatencyCounts,
+		}
+		sarifBytes, sErr := render.RenderSARIF(unsignedPayload, "unsigned")
+		if sErr != nil {
+			fmt.Fprintf(stderr, "render sarif: %v\n", sErr)
+			return 1
+		}
+		if *sarifOut != "" {
+			if err := writeOutputFile(*sarifOut, sarifBytes, ""); err != nil {
+				fmt.Fprintf(stderr, "write sarif: %v\n", err)
+				return 1
+			}
+			fmt.Fprintf(stdout, "SARIF 2.1.0 written to %s\n", *sarifOut)
+		} else {
+			fmt.Fprintln(stdout, string(sarifBytes))
+		}
+		fmt.Fprintln(stderr, "Notice: --unsigned-sarif-only mode — SARIF 2.1.0 emitted; no dual-signed posture record was produced (provide --key to sign).")
+		return 0
+	}
+
+	kr, err := crypto.LoadOrCreateKeyFile(*keyPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "key error: %v\n", err)
 		return 1
 	}
 	built, err := posture.BuildEstatePosture(kr, scanOut, time.Duration(*expiryDays)*24*time.Hour, time.Now().UTC())
@@ -301,6 +457,17 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	if err := saveEnvelopeMaybeEncrypted(*outPath, built.PostureEnvelope, *encPass); err != nil {
 		fmt.Fprintf(stderr, "save posture: %v\n", err)
 		return 1
+	}
+	if *sarifOut != "" {
+		sarifBytes, sErr := render.RenderSARIF(built.PosturePayload, built.PostureSHA256)
+		if sErr != nil {
+			fmt.Fprintf(stderr, "render sarif: %v\n", sErr)
+			return 1
+		}
+		if err := writeOutputFile(*sarifOut, sarifBytes, ""); err != nil {
+			fmt.Fprintf(stderr, "write sarif: %v\n", err)
+			return 1
+		}
 	}
 	if *compDir != "" {
 		for _, c := range built.Components {
@@ -705,7 +872,8 @@ func runVerifyFile(args []string, stdout, stderr io.Writer) int {
 func runGate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope to evaluate")
+	inPath := fs.String("in", "posture.dsse.json", "signed posture DSSE envelope (or G1 Muster SARIF 2.1.0 file) to evaluate")
+	failOn := fs.String("fail-on", "", "policy threshold alias: harvestable-now, classical-only, or none")
 	maxHarvestable := fs.Int("max-harvestable", -1, "maximum allowed harvestable-now findings (-1 = disabled)")
 	maxClassical := fs.Int("max-classical", -1, "maximum allowed classical-only findings (-1 = disabled)")
 	baselinePath := fs.String("baseline", "", "optional previous posture DSSE envelope for regression comparison")
@@ -714,14 +882,26 @@ func runGate(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	env, err := posture.LoadEnvelope(*inPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "load posture: %v\n", err)
-		return 1
+
+	switch strings.ToLower(strings.TrimSpace(*failOn)) {
+	case "", "none":
+		// no alias override
+	case "harvestable-now":
+		if *maxHarvestable < 0 {
+			*maxHarvestable = 0
+		}
+	case "classical-only":
+		if *maxClassical < 0 {
+			*maxClassical = 0
+		}
+	default:
+		fmt.Fprintf(stderr, "gate error: unsupported --fail-on value %q (expected harvestable-now, classical-only, or none)\n", *failOn)
+		return 2
 	}
-	p, hash, err := posture.DecodePosture(env)
+
+	p, hash, err := loadPostureOrSARIFForGate(*inPath)
 	if err != nil {
-		fmt.Fprintf(stderr, "decode posture: %v\n", err)
+		fmt.Fprintf(stderr, "load gate input: %v\n", err)
 		return 1
 	}
 	var basePtr *model.PosturePayload
@@ -757,6 +937,40 @@ func runGate(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	return 0
+}
+
+// loadPostureOrSARIFForGate loads either a dual-signed DSSE posture envelope or a
+// G1 Muster SARIF 2.1.0 JSON report (for unsigned CI runs) into a PosturePayload for gate evaluation.
+func loadPostureOrSARIFForGate(path string) (model.PosturePayload, string, error) {
+	if env, err := posture.LoadEnvelope(path); err == nil && env.Payload != "" {
+		return posture.DecodePosture(env)
+	}
+	raw, err := model.ReadFileConfined(path)
+	if err != nil {
+		return model.PosturePayload{}, "", err
+	}
+	var sarif struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Properties struct {
+				EstateName     string               `json:"estate_name"`
+				RecordID       string               `json:"record_id"`
+				PostureSHA256  string               `json:"posture_sha256"`
+				ClassCounts    model.ClassCounts    `json:"class_counts"`
+				ExposureCounts model.ExposureCounts `json:"exposure_counts"`
+			} `json:"properties"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal(raw, &sarif); err != nil || len(sarif.Runs) == 0 {
+		return model.PosturePayload{}, "", fmt.Errorf("file %s is neither a DSSE posture envelope nor a G1 Muster SARIF 2.1.0 report", path)
+	}
+	props := sarif.Runs[0].Properties
+	return model.PosturePayload{
+		RecordID:       props.RecordID,
+		EstateName:     props.EstateName,
+		Counts:         props.ClassCounts,
+		ExposureCounts: props.ExposureCounts,
+	}, props.PostureSHA256, nil
 }
 
 func runDecrypt(args []string, stdout, stderr io.Writer) int {

@@ -318,6 +318,7 @@ func classifyCryptoFile(path string, d os.DirEntry, emit func(kind, path string)
 	switch {
 	case base == "sshd_config" || base == "ssh_config" ||
 		isDataPlaneConfig(path) ||
+		isRepoTLSConfigCandidate(path) ||
 		strings.Contains(base, "nginx") && ext == ".conf" ||
 		(strings.Contains(base, "apache") || strings.Contains(base, "httpd")) && ext == ".conf" ||
 		strings.Contains(base, "haproxy") && ext == ".cfg":
